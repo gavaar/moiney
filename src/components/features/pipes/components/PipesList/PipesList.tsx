@@ -1,6 +1,8 @@
 import { memo, useRef, useState, type ReactNode } from "react";
 import { FlatList, Platform, Pressable, Text, useWindowDimensions, View, type KeyDownEvent, type ViewInstance } from "react-native";
-import { PipeBox, type ChildSnapshot } from "@features/pipes/components/PipeBox";
+import { PipeBox } from "@features/pipes/components/PipeBox";
+import { EditPipeModal, type PipeEditorEntry } from "@features/pipes/components/EditPipeModal";
+import type { IconName } from "@ui/Icon";
 import { Popover } from "@ui/Popover";
 import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import type { PipeModel } from "@features/pipes/data/pipes";
@@ -11,6 +13,7 @@ import { MinimizedPipe } from "./MinimizedPipe";
 export type Pipe = Pick<
   PipeModel,
   | "id"
+  | "parentId"
   | "name"
   | "icon"
   | "priority"
@@ -29,12 +32,16 @@ type PipesListProps = {
   pipes: Pipe[];
   onSelectPipe?: (id: PipeModel["id"]) => void;
   leading?: (pipe: Pipe) => ReactNode;
-  trailing?: (pipe: Pipe) => ReactNode;
   priority?: boolean;
+  now?: number;
   footer?: ReactNode;
-  compactAction?: {
-    label: (pipe: Pipe) => string | null;
+  /** The same action appears as an icon on full rows and a menu item on minimized tiles. */
+  action?: {
+    icon: IconName;
+    accessibilityLabel: (pipe: Pipe) => string;
+    menuLabel: string;
     onPress: (pipe: Pipe) => void;
+    testID?: string;
   };
 };
 
@@ -44,27 +51,30 @@ type ListRow =
 
 const TILE_WIDTH = 64;
 const GAP = 8;
+const ROW_INSET = 16;
 
 export const PipesList = memo(function PipesList({
   pipes,
   onSelectPipe,
   leading,
-  trailing,
   priority = false,
+  now,
   footer,
-  compactAction,
+  action,
 }: PipesListProps) {
   const { childrenByParent, allPipes } = usePipeCatalog();
   const contingencyPreview = prepareContingencyPreview(allPipes ?? []);
   const { ready, minimized, minimize, maximize } = usePipeViewPreferences(allPipes?.map((pipe) => pipe.id));
   const [menuPipe, setMenuPipe] = useState<Pipe | null>(null);
+  const [editor, setEditor] = useState<{ pipeId: Pipe["id"]; entry: PipeEditorEntry } | null>(null);
   const anchorRef = useRef<ViewInstance>(null);
   const rowRefs = useRef(new Map<Pipe["id"], ViewInstance>());
   const minimizedPipes = pipes.filter((pipe) => minimized.has(pipe.id));
   const fullPipes = pipes.filter((pipe) => !minimized.has(pipe.id));
   const { width: windowWidth } = useWindowDimensions();
   const [listWidth, setListWidth] = useState(0);
-  const columns = Math.max(1, Math.floor(((listWidth || windowWidth) + GAP) / (TILE_WIDTH + GAP)));
+  const rowWidth = (listWidth || windowWidth) - 2 * ROW_INSET;
+  const columns = Math.max(1, Math.floor((rowWidth + GAP) / (TILE_WIDTH + GAP)));
   const rows: ListRow[] = fullPipes.map((pipe, index) => ({ kind: "full", key: pipe.id, pipe, index }));
   // Compact rows share the same virtualizer; a footer grid would still mount every tile.
   for (let offset = 0; offset < minimizedPipes.length; offset += columns) {
@@ -78,6 +88,8 @@ export const PipesList = memo(function PipesList({
     setMenuPipe(pipe);
   };
   const closeMenu = () => setMenuPipe(null);
+  const hasRuleSettings = (pipe: Pipe) => Boolean(pipe.parentId) && !childrenByParent.get(pipe.id)?.length;
+  const menuPipeIsMinimized = menuPipe !== null && minimized.has(menuPipe.id);
   const webMenuEvents = (pipe: Pipe) => Platform.OS === "web" ? {
     onContextMenu: (event: { preventDefault: () => void }) => {
       event.preventDefault();
@@ -96,7 +108,7 @@ export const PipesList = memo(function PipesList({
       <FlatList
         data={ready ? rows : []}
         keyExtractor={row => row.key}
-        contentContainerStyle={{ flexGrow: 1, gap: GAP }}
+        contentContainerStyle={{ flexGrow: 1, gap: GAP, paddingHorizontal: ROW_INSET }}
         renderItem={({ item: row }) => {
           if (row.kind === "compact") return (
             <View testID="minimized-pipes" className="flex-row gap-2">
@@ -111,12 +123,11 @@ export const PipesList = memo(function PipesList({
           );
           const { pipe: item, index: idx } = row;
           const coverage = contingencyPreview.forSource(item.id);
-          const childBoxes: ChildSnapshot[] = (childrenByParent.get(item.id) ?? []).map((child) => ({
-            icon: child.icon,
-            capacity: child.capacity ?? 0,
-            fed: child.fed ?? 0,
-            spent: child.spent ?? 0,
-          }));
+          const children = childrenByParent.get(item.id) ?? [];
+          const ruleSettingsAvailable = hasRuleSettings(item);
+          const kind = item.parentId
+            ? ruleSettingsAvailable ? item.rule ?? "none" : "container"
+            : item.sourceType ?? "feed";
 
           return (
             <View
@@ -128,6 +139,10 @@ export const PipesList = memo(function PipesList({
               <PipeBox
                 name={item.name}
                 icon={item.icon}
+                kind={kind}
+                now={now}
+                cronNextDate={item.cronNextDate}
+                cronInterval={item.cronInterval}
                 priority={item.priority}
                 capacity={item.sourceType === "boiler" ? (item.contributedFed ?? 0) : item.capacity}
                 fed={item.fed}
@@ -136,33 +151,51 @@ export const PipesList = memo(function PipesList({
                 coverageAmountCents={coverage?.amountCents}
                 coverageProvidedCents={contingencyPreview.forDonor(item.id)?.amountCents}
                 showPriority={priority && item.priority !== fullPipes[idx - 1]?.priority}
-                {...{ children: childBoxes }}
+                childPreviews={children}
+                action={action && {
+                  icon: action.icon,
+                  accessibilityLabel: action.accessibilityLabel(item),
+                  onPress: () => action.onPress(item),
+                  testID: action.testID,
+                }}
+                onEdit={() => setEditor({ pipeId: item.id, entry: "settings" })}
+                onEditType={ruleSettingsAvailable ? () => setEditor({ pipeId: item.id, entry: "typeOverview" }) : undefined}
+                editDisabled={Boolean(item.deletionJobId)}
                 onPress={() => onSelectPipe?.(item.id)}
                 onLongPress={() => openMenu(item)}
               />
-              {trailing?.(item)}
             </View>
           );
         }}
         ListFooterComponent={footer ? <View>{footer}</View> : undefined}
       />
+      {editor && (
+        <EditPipeModal visible pipeId={editor.pipeId} entry={editor.entry} onClose={() => setEditor(null)} />
+      )}
       <Popover visible={menuPipe !== null} onClose={closeMenu} anchorRef={anchorRef}>
         {menuPipe && (
           <View className="gap-2">
             <Pressable accessibilityRole="button" className="px-2 py-1" onPress={() => {
-              if (minimized.has(menuPipe.id)) maximize(menuPipe.id);
+              if (menuPipeIsMinimized) maximize(menuPipe.id);
               else minimize(menuPipe.id);
               closeMenu();
             }}>
-              <Text className="text-text text-sm">{minimized.has(menuPipe.id) ? "Maximize" : "Minimize"}</Text>
+              <Text className="text-text text-sm">{menuPipeIsMinimized ? "Maximize" : "Minimize"}</Text>
             </Pressable>
-            {minimized.has(menuPipe.id) && compactAction?.label(menuPipe) && (
+            {menuPipeIsMinimized && action && (
               <Pressable accessibilityRole="button" className="px-2 py-1" onPress={() => {
-                const pipe = menuPipe;
                 closeMenu();
-                compactAction.onPress(pipe);
+                action.onPress(menuPipe);
               }}>
-                <Text className="text-text text-sm">{compactAction.label(menuPipe)}</Text>
+                <Text className="text-text text-sm">{action.menuLabel}</Text>
+              </Pressable>
+            )}
+            {menuPipeIsMinimized && hasRuleSettings(menuPipe) && !menuPipe.deletionJobId && (
+              <Pressable accessibilityRole="button" className="px-2 py-1" onPress={() => {
+                closeMenu();
+                setEditor({ pipeId: menuPipe.id, entry: "typeOverview" });
+              }}>
+                <Text className="text-text text-sm">Rule settings</Text>
               </Pressable>
             )}
           </View>

@@ -175,7 +175,7 @@ describe("EditPipeModal", () => {
   });
 
   it("starts the rule shortcut on the overview and saves behavior with detail edits", async () => {
-    render(<EditPipeModal visible initialStep={0} pipeId={id("pipe-1")} onClose={vi.fn()} />);
+    render(<EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     expect(screen.queryByRole("button", { name: "Basic feed" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Overflow" }));
@@ -250,7 +250,7 @@ describe("EditPipeModal", () => {
 
   it("protects modified inactive behavior drafts even when the active saved behavior is unchanged", () => {
     const onClose = vi.fn();
-    render(<EditPipeModal visible initialStep={0} pipeId={id("pipe-1")} onClose={onClose} />);
+    render(<EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={onClose} />);
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     fireEvent.click(screen.getByRole("button", { name: "Timed" }));
     fireEvent.click(screen.getByRole("button", { name: "Next step" }));
@@ -272,7 +272,7 @@ describe("EditPipeModal", () => {
   });
 
   it("resets to current saved values without leaving the current step", () => {
-    render(<EditPipeModal visible initialStep={0} pipeId={id("pipe-1")} onClose={vi.fn()} />);
+    render(<EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     fireEvent.click(screen.getByRole("button", { name: "Overflow" }));
     fireEvent.click(screen.getByRole("button", { name: "Reset changes" }));
@@ -310,7 +310,7 @@ describe("EditPipeModal", () => {
 
   it("clears incompatible contingency only when saving Instant", async () => {
     allPipes[1] = { ...allPipes[1], contingencyPipeId: id("reserve") };
-    render(<EditPipeModal visible initialStep={0} pipeId={id("pipe-1")} onClose={vi.fn()} />);
+    render(<EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     fireEvent.click(screen.getByRole("button", { name: "Instant" }));
     fireEvent.click(screen.getByRole("button", { name: "Next step" }));
@@ -344,7 +344,7 @@ describe("EditPipeModal", () => {
       cronNextDate: Date.UTC(2099, 0, 1, 5),
       cronInterval: { interval: 1, unit: "months" },
     };
-    const { rerender } = render(<EditPipeModal visible initialStep={0} pipeId={id("pipe-1")} onClose={vi.fn()} />);
+    const { rerender } = render(<EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     fireEvent.click(screen.getByRole("button", { name: "Overflow" }));
     fireEvent.click(screen.getByRole("button", { name: "Next step" }));
@@ -353,7 +353,7 @@ describe("EditPipeModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     fireEvent.click(screen.getByRole("button", { name: "Timed" }));
     allPipes[1] = { ...allPipes[1], rule: "spend_overflow", capUpdateValue: 200 };
-    rerender(<EditPipeModal visible initialStep={0} pipeId={id("pipe-1")} onClose={vi.fn()} />);
+    rerender(<EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     fireEvent.click(screen.getByRole("button", { name: "Overflow" }));
     fireEvent.click(screen.getByRole("button", { name: "Next step" }));
@@ -368,11 +368,11 @@ describe("EditPipeModal", () => {
       cronNextDate: Date.UTC(2099, 0, 1, 5),
       cronInterval: { interval: 1, unit: "months" },
     };
-    const { rerender } = render(<EditPipeModal visible initialStep={0} pipeId={id("pipe-1")} onClose={vi.fn()} />);
+    const { rerender } = render(<EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     fireEvent.click(screen.getByRole("button", { name: "Overflow" }));
     allPipes[1] = { ...allPipes[1], rule: undefined, capUpdateValue: undefined, cronNextDate: undefined, cronInterval: undefined };
-    rerender(<EditPipeModal visible initialStep={0} pipeId={id("pipe-1")} onClose={vi.fn()} />);
+    rerender(<EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     fireEvent.click(screen.getByRole("button", { name: "Timed" }));
     fireEvent.click(screen.getByRole("button", { name: "Next step" }));
@@ -380,13 +380,13 @@ describe("EditPipeModal", () => {
   });
 
   it("follows live rule changes after reverting a rule draft", () => {
-    const { rerender } = render(<EditPipeModal visible initialStep={0} pipeId={id("pipe-1")} onClose={vi.fn()} />);
+    const { rerender } = render(<EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     fireEvent.click(screen.getByRole("button", { name: "Overflow" }));
     fireEvent.click(screen.getByRole("button", { name: "Pipe type" }));
     fireEvent.click(screen.getByRole("button", { name: "Manual" }));
     allPipes[1] = { ...allPipes[1], rule: "cron", cronNextDate: Date.UTC(2099, 1, 1, 5), cronInterval: { interval: 1, unit: "months" } };
-    rerender(<EditPipeModal visible initialStep={0} pipeId={id("pipe-1")} onClose={vi.fn()} />);
+    rerender(<EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Pipe type" }).textContent).toContain("Timed");
   });
 

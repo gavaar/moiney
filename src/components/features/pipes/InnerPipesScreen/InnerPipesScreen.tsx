@@ -1,27 +1,21 @@
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { usePipeSelection } from "@features/pipes/context/PipeSelectionContext";
 import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import { expectedMonthlyCapacity } from "@domain/statistics/expectedMonthlyCapacity";
 import { prepareContingencyPreview } from "@features/pipes/data/contingencyPreview";
-import {
-  PipesList,
-  type Pipe as PipesListPipe,
-} from "@features/pipes/components/PipesList";
+import { PipesList } from "@features/pipes/components/PipesList";
 import { AmountForm } from "@features/components/AmountForm";
 import { Breadcrumb } from "./components/Breadcrumb";
 import { OptionsButton } from "./components/OptionsButton";
 import { PipeBars } from "./components/PipeBars";
-import { RulesIcon } from "./components/RulesIcon";
-import { EditPipeModal } from "./components/EditPipeModal";
 import { StatisticsRow } from "./components/StatisticsRow";
 import { AddChildPipeButton } from "./components/AddChildPipeButton";
 import { useRuleClock } from "@features/pipes/rules/use-rule-clock";
 import { useMonthlyPipeSpending } from "@features/statistics/useMonthlyPipeSpending";
 
 export function InnerPipesScreen() {
-  const [compactRulePipeId, setCompactRulePipeId] = useState<PipeModel["id"] | null>(null);
   const { selectedPipe, selectedPipePath, selectPipe } = usePipeSelection();
   const { childrenByParent, allPipes } = usePipeCatalog();
 
@@ -51,26 +45,6 @@ export function InnerPipesScreen() {
   const handleSelectPipe = useCallback(
     (id: PipeModel["id"]) => selectPipe([...selectedPipePath, id]),
     [selectedPipePath, selectPipe],
-  );
-
-  const trailing = useCallback(
-    (pipe: PipesListPipe) => (
-      <RulesIcon
-        pipeId={pipe.id}
-        rule={pipe.rule}
-        fed={pipe.fed}
-        capacity={pipe.capacity}
-        spent={pipe.spent}
-        cronNextDate={pipe.cronNextDate}
-        cronInterval={pipe.cronInterval}
-        now={ruleNow}
-        disabled={
-          (childrenByParent.get(pipe.id)?.length ?? 0) > 0 ||
-          Boolean(pipe.deletionJobId)
-        }
-      />
-    ),
-    [childrenByParent, ruleNow],
   );
 
   return (
@@ -119,27 +93,16 @@ export function InnerPipesScreen() {
             <AmountForm pipeId={selectedPipe.id} variant="spend" />
           </View>
         ) : null}
-        {children.length > 0 ? <PipesList
-          pipes={children}
-          priority={true}
-          onSelectPipe={handleSelectPipe}
-          compactAction={{
-            label: (pipe) => (childrenByParent.get(pipe.id)?.length ?? 0) > 0 || pipe.deletionJobId
-              ? null : "Rule settings",
-            onPress: (pipe) => setCompactRulePipeId(pipe.id),
-          }}
-           trailing={trailing}
-           footer={!isDeleting && selectedId ? <AddChildPipeButton key={selectedId} parentId={selectedId} /> : null}
-        /> : null}
+        {children.length > 0 ? (
+          <PipesList
+            pipes={children}
+            priority
+            now={ruleNow}
+            onSelectPipe={handleSelectPipe}
+            footer={!isDeleting && selectedId ? <AddChildPipeButton key={selectedId} parentId={selectedId} /> : null}
+          />
+        ) : null}
       </View>
-      {compactRulePipeId && (
-        <EditPipeModal
-          visible
-          initialStep={0}
-          pipeId={compactRulePipeId}
-          onClose={() => setCompactRulePipeId(null)}
-        />
-      )}
     </View>
   );
 }

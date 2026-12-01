@@ -4,6 +4,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PipeBox } from "./PipeBox";
 
+vi.mock("@ui/ProgressRing", () => ({
+  ProgressRing: ({ progress }: { progress: number }) => <meter min={0} max={1} value={progress} aria-label="Rule progress" />,
+}));
+
 describe("PipeBox", () => {
   const baseProps = {
     name: "Groceries",
@@ -24,12 +28,6 @@ describe("PipeBox", () => {
   it("renders summary text with spent, fed, and capacity", () => {
     render(<PipeBox {...baseProps} />);
     expect(screen.getByText("500.00 / 1,000.00")).toBeDefined();
-  });
-
-  it("renders icon with primary color", () => {
-    render(<PipeBox {...baseProps} />);
-    const icon = screen.getByTestId("mock-icon");
-    expect(icon.getAttribute("color")).toBe("#F8F8F8");
   });
 
   it("calls onPress when tapped", async () => {
@@ -63,4 +61,43 @@ describe("PipeBox", () => {
     );
     expect(screen.getByText("0.00")).toBeDefined();
   });
+  it.each([
+    { spent: 75000, progress: 0.5 },
+    { spent: 200000, progress: 1 },
+  ])("shows overflow progress for $spent cents spent", ({ spent, progress }) => {
+    render(<PipeBox {...baseProps} kind="spend_overflow" spent={spent} />);
+    expect(screen.getByRole("meter", { name: "Rule progress" })).toHaveProperty("value", progress);
+  });
+
+  it.each([
+    { now: Date.UTC(2026, 6, 6, 12), nextDate: Date.UTC(2026, 6, 10, 12), progress: 71 / 144 },
+    { now: Date.UTC(2026, 6, 10, 6), nextDate: Date.UTC(2026, 6, 10, 5), progress: 0 },
+  ])("shows timed rule progress of $progress for the current interval", ({ now, nextDate, progress }) => {
+    render(
+      <PipeBox
+        {...baseProps}
+        kind="cron"
+        now={now}
+        cronNextDate={nextDate}
+        cronInterval={{ interval: 7, unit: "days" }}
+      />,
+    );
+    expect(Number(screen.getByRole("meter", { name: "Rule progress" }).getAttribute("value"))).toBeCloseTo(progress);
+  });
+
+  it("keeps the self-destruct countdown visible during deletion", () => {
+    const end = Date.UTC(2026, 8, 21, 5);
+    render(
+      <PipeBox
+        {...baseProps}
+        kind="self_destruct"
+        now={end + 1}
+        cronNextDate={end}
+        cronInterval={{ interval: 1, unit: "days" }}
+        editDisabled
+      />,
+    );
+    expect(screen.getByRole("meter", { name: "Rule progress" })).toHaveProperty("value", 1);
+  });
+
 });

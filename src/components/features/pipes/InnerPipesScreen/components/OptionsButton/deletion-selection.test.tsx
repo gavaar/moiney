@@ -25,7 +25,7 @@ vi.mock("@features/transactions/cache/EventHistoryCacheContext", () => ({
 }));
 vi.mock("@ui/Popover", () => ({ Popover: ({ visible, children }: React.PropsWithChildren<{ visible: boolean }>) => visible ? children : null }));
 vi.mock("@features/pipes/InnerPipesScreen/components/AddPipeModal", () => ({ AddPipeModal: () => null }));
-vi.mock("@features/pipes/InnerPipesScreen/components/EditPipeModal", () => ({ EditPipeModal: () => null }));
+vi.mock("@features/pipes/components/EditPipeModal", () => ({ EditPipeModal: () => null }));
 
 function pipe(id: string, parentId?: PipeModel["id"]): PipeModel {
   return { id: id as PipeModel["id"], parentId, name: id, icon: "wallet-outline", priority: 0, capacity: 0, fed: 0, spent: 0 };

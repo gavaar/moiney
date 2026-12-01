@@ -23,7 +23,7 @@ export function MiniChildBox({ icon, fed, spent }: MiniChildBoxProps) {
 
   return (
     <View
-      className={`flex-1 rounded-lg items-center justify-center p-0.5 ${isDebt ? "bg-surface" : ""}`}
+      className={`flex-1 rounded-md items-center justify-center p-0.5 ${isDebt ? "bg-surface" : ""}`}
       style={{
         backgroundColor: isDebt ? colors.surface : spentBg(spent, fed),
         borderWidth: 1,

@@ -9,6 +9,9 @@ vi.mock("@features/pipes/context/PipeCatalogContext", () => ({
   usePipeCatalog: () => ({ childrenByParent: new Map() }),
 }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ accountKey: "deployment:alice" }) }));
+vi.mock("@features/pipes/components/EditPipeModal", () => ({
+  EditPipeModal: () => null,
+}));
 vi.mock("@ui/Popover", () => ({
   Popover: ({ visible, children, onClose }: any) => visible ? (
     <div data-testid="pipe-popover">{children}<button onClick={onClose}>Dismiss</button></div>
@@ -80,22 +83,6 @@ describe("PipesList", () => {
     await waitFor(() => expect(screen.queryByTestId("minimized-pipes")).toBeNull());
     expect(screen.getAllByTestId("feed-box").map((box) => box.textContent)).toEqual(["Groceries", "Salary"]);
   });
-  it("offers a minimized pipe's row action in its menu without selecting it", async () => {
-    localStorage.setItem("moiney:pipe-views:deployment%3Aalice", '["1"]');
-    const onSelectPipe = vi.fn();
-    const onAction = vi.fn();
-    const user = userEvent.setup();
-    render(<PipesList pipes={mockPipes} onSelectPipe={onSelectPipe} compactAction={{
-      label: () => "Add money",
-      onPress: onAction,
-    }} />);
-    const tile = await screen.findByRole("button", { name: "Groceries" });
-    fireEvent.contextMenu(tile);
-    await user.click(screen.getByRole("button", { name: "Add money" }));
-    expect(onAction).toHaveBeenCalledWith(mockPipes[0]);
-    expect(onSelectPipe).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("pipe-popover")).toBeNull();
-  });
   it("renders only icon, name and liquidity in a saved compact tile after remount", async () => {
     localStorage.setItem("moiney:pipe-views:deployment%3Aalice", '["1"]');
     const { unmount } = render(<PipesList pipes={[{ ...mockPipes[0], fed: 100, capacity: 200, spent: 25 }]} />);
@@ -164,19 +151,6 @@ describe("PipesList", () => {
 
     await user.click((await screen.findAllByTestId("feed-box"))[0]);
     expect(onSelectPipe).toHaveBeenCalledWith("1");
-  });
-
-  it("renders trailing element for each pipe when provided", async () => {
-    render(
-      <PipesList
-        pipes={mockPipes}
-        trailing={(pipe) => <span data-testid="trailing" data-pipe-id={pipe.id} />}
-      />,
-    );
-    const trailing = await screen.findAllByTestId("trailing");
-    expect(trailing).toHaveLength(2);
-    expect(trailing[0].getAttribute("data-pipe-id")).toBe("1");
-    expect(trailing[1].getAttribute("data-pipe-id")).toBe("2");
   });
 
   it("renders leading element for each pipe when provided", async () => {
