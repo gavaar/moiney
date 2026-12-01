@@ -5,7 +5,7 @@ import { Popover } from "@ui/Popover";
 import { Icon } from "@ui/Icon";
 import { colors } from "@/lib/styles";
 import { DeletePipeConfirmation } from "@features/pipes/InnerPipesScreen/components/DeletePipeConfirmation";
-import { EditPipeModal } from "@features/pipes/InnerPipesScreen/components/EditPipeModal";
+import { EditPipeModal } from "@features/pipes/components/EditPipeModal";
 import { AddPipeModal } from "@features/pipes/InnerPipesScreen/components/AddPipeModal";
 import { usePipeSelection } from "@features/pipes/context/PipeSelectionContext";
 

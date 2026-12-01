@@ -28,7 +28,7 @@ function pipe(overrides: Partial<PipeModel> = {}): PipeModel {
 function open(value = pipe(), onClose = vi.fn(), overview = false) {
   const parent = { ...pipe(), id: id("parent"), parentId: undefined, name: "Wallet" };
   h.catalog.mockReturnValue({ pipesById: { "pipe-1": value, parent }, allPipes: [parent, value], isLoading: false });
-  return renderComponent(<ConfirmModalProvider><EditPipeModal visible initialStep={overview ? 0 : 1} pipeId={id("pipe-1")} onClose={onClose} /></ConfirmModalProvider>);
+  return renderComponent(<ConfirmModalProvider><EditPipeModal visible entry={overview ? "typeOverview" : "settings"} pipeId={id("pipe-1")} onClose={onClose} /></ConfirmModalProvider>);
 }
 function click(name: string) { fireEvent.click(screen.getByRole("button", { name })); }
 function kind(name: string) {

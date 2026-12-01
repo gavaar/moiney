@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { ColorValue, TextStyle } from "react-native";
-import Svg, { G } from "react-native-svg";
+import Svg, { G, Path, Rect } from "react-native-svg";
 import { Boiler, BombPipe, FeedPipe, InstantPipe, OverflowPipe, PipeLifecycle, Settlement, Valve } from "./components";
 
 type Artwork = {
@@ -40,6 +40,17 @@ const ARTWORK = {
   "pipe-deletion": {
     viewBox: "0 0 24 24",
     render: paint => PipeLifecycle(paint, "deletion"),
+  },
+  "pipe-fork": {
+    viewBox: "0 0 24 24",
+    render: () => (
+      <>
+        <Path d="M9 4H15V7C15 10 21 11 21 16V21H16V16C16 14 13 13 12 11.5C11 13 8 14 8 16V21H3V16C3 11 9 10 9 7Z" />
+        <Rect x={7.5} y={1} width={9} height={3.5} rx={1} />
+        <Rect x={1.5} y={19.5} width={8} height={3.5} rx={1} />
+        <Rect x={14.5} y={19.5} width={8} height={3.5} rx={1} />
+      </>
+    ),
   },
   settlement: {
     viewBox: "0 0 24 24",

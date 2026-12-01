@@ -36,7 +36,7 @@ vi.mock("@features/pipes/context/PipeSelectionContext", () => ({
   }),
 }));
 
-vi.mock("@features/pipes/InnerPipesScreen/components/EditPipeModal", () => ({
+vi.mock("@features/pipes/components/EditPipeModal", () => ({
   EditPipeModal: ({ visible, pipeId }: any) =>
     visible ? <div data-testid="edit-modal">Edit {pipeId}</div> : null,
 }));

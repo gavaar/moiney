@@ -66,7 +66,7 @@ vi.mock("@convex/_generated/api", () => ({
 }));
 
 vi.mock("@features/pipes/components/PipesList", () => ({
-  PipesList: ({ pipes, onSelectPipe, leading, trailing, footer, compactAction }: any) => (
+  PipesList: ({ pipes, onSelectPipe, leading, footer }: any) => (
     <div data-testid="pipes-list" data-count={pipes.length}>
       {pipes.map((pipe: any) => (
         <div key={pipe.id} data-testid="pipe-row">
@@ -77,18 +77,12 @@ vi.mock("@features/pipes/components/PipesList", () => ({
           >
             {pipe.name}
           </button>
-          {trailing?.(pipe)}
-          {compactAction?.label(pipe) && <button onClick={() => compactAction.onPress(pipe)}>{compactAction.label(pipe)}</button>}
         </div>
       ))}
       {footer}
     </div>
   ),
 }));
-vi.mock("@features/pipes/InnerPipesScreen/components/EditPipeModal", () => ({
-  EditPipeModal: ({ visible, onClose }: any) => visible ? <button onClick={onClose}>Close rule settings</button> : null,
-}));
-
 vi.mock("@ui/Icon", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@ui/Icon")>()),
   Icon: ({ name, testID }: any) => <span data-testid={testID ?? "icon"} data-name={name} />,
@@ -129,7 +123,6 @@ const baseMock = {
 
 const childPipe1 = { id: "child-1", name: "Rent", icon: "home-outline", capacity: 100000, fed: 80000, spent: 60000 };
 const childPipe2 = { id: "child-2", name: "Food", icon: "restaurant-outline", capacity: 50000, fed: 40000, spent: 30000 };
-const grandchildPipe = { id: "grand-1", name: "Sub", icon: "pipe", capacity: 10000, fed: 0, spent: 0 };
 
 describe("InnerPipesScreen", () => {
   beforeEach(() => {
@@ -156,23 +149,6 @@ describe("InnerPipesScreen", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("opens rule settings from a minimized eligible child and excludes disabled children", async () => {
-    const user = userEvent.setup();
-    const parent = { ...childPipe1, id: "parent" };
-    mockUsePipeSelection.mockReturnValue({
-      ...baseMock,
-      selectedPipePath: ["parent"],
-      selectedPipe: parent,
-      childrenByParent: new Map([["parent", [childPipe1, childPipe2]], ["child-2", [grandchildPipe]]]),
-    });
-    render(<InnerPipesScreen />);
-    expect(screen.getAllByRole("button", { name: "Rule settings" })).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "Rule settings" }));
-    expect(screen.getByRole("button", { name: "Close rule settings" })).toBeDefined();
-    await user.click(screen.getByRole("button", { name: "Close rule settings" }));
-    expect(screen.queryByRole("button", { name: "Close rule settings" })).toBeNull();
   });
 
   it("opens child creation from the list with the current parent selected", async () => {
@@ -362,42 +338,6 @@ describe("InnerPipesScreen", () => {
     render(<InnerPipesScreen />);
     const pipesList = screen.getByTestId("pipes-list");
     expect(pipesList.getAttribute("data-count")).toBe("2");
-  });
-
-  it("renders a rule indicator for each child", () => {
-    const childrenByParent = new Map();
-    childrenByParent.set("pipe-1", [childPipe1]);
-
-    mockUsePipeSelection.mockReturnValue({
-      ...baseMock,
-      selectedPipePath: ["pipe-1"],
-      selectedPipe: { id: "pipe-1", name: "Groceries", icon: "pipe", capacity: 200000, fed: 150000, spent: 120000 },
-      selectedName: "Groceries",
-      childrenByParent,
-    });
-
-    render(<InnerPipesScreen />);
-    const icons = screen.getAllByTestId("icon");
-    expect(icons.length).toBeGreaterThanOrEqual(1);
-  });
-
-  it("renders a muted pipe icon for pipes with children and rule icon for leaf pipes", () => {
-    const childrenByParent = new Map();
-    childrenByParent.set("pipe-1", [childPipe1, childPipe2]);
-    childrenByParent.set("child-1", [grandchildPipe]);
-
-    mockUsePipeSelection.mockReturnValue({
-      ...baseMock,
-      selectedPipePath: ["pipe-1"],
-      selectedPipe: { id: "pipe-1", name: "Groceries", icon: "pipe", capacity: 200000, fed: 150000, spent: 120000 },
-      selectedName: "Groceries",
-      childrenByParent,
-    });
-
-    render(<InnerPipesScreen />);
-    const rows = screen.getAllByTestId("pipe-row");
-    expect(within(rows[0]).getByTestId("rules-icon-placeholder")).toBeDefined();
-    expect(within(rows[1]).getByTestId("icon").getAttribute("data-name")).toBe("valve");
   });
 
   it("calls selectPipe with extended path when a child is tapped", async () => {

@@ -5,7 +5,6 @@ import type { PipeModel } from "@features/pipes/data/pipes";
 import { AddFeedButton, FeedAmountModal } from "@features/pipes/FeedListScreen/components";
 import { ModalShell } from '@ui/Modal';
 import { useState } from 'react';
-import { Icon } from "@ui/Icon";
 
 type FeedListScreenProps = {
   isLoading: boolean;
@@ -51,17 +50,13 @@ export function FeedListScreen({
         <PipesList
           pipes={pipes}
           onSelectPipe={onSelectFeed}
-          compactAction={{
-            label: () => "Add money",
+          action={{
+            icon: "add",
+            accessibilityLabel: (pipe) => `Add money to ${pipe.name}`,
+            menuLabel: "Add money",
             onPress: (pipe) => setFundingFeedId(pipe.id),
+            testID: "feed-amount-trigger",
           }}
-          trailing={(pipe) => (
-            <Pressable className="p-2 rounded-full" accessibilityRole="button"
-              accessibilityLabel={`Add money to ${pipe.name}`} testID="feed-amount-trigger"
-              onPress={() => setFundingFeedId(pipe.id)}>
-              <Icon name="add-circle-outline" size={24} color={colors.text} />
-            </Pressable>
-          )}
           footer={<AddFeedButton />}
         />
       ) : (

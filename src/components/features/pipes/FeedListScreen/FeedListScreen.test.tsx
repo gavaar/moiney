@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { render, screen } from "@testing-library/react";
 import { type Id } from "@convex/_generated/dataModel";
 import { FeedListScreen } from './FeedListScreen';
 import type { PipeModel } from "@features/pipes/data/pipes";
+import type { PipesList } from "@features/pipes/components/PipesList";
 
 const mockShowAlert = { success: vi.fn(), error: vi.fn() };
 const chooseTitle = vi.fn();
@@ -13,7 +14,7 @@ vi.mock("@ui/Alert", () => ({
 }));
 
 vi.mock("@features/pipes/components/PipesList", () => ({
-  PipesList: ({ pipes, onSelectPipe, compactAction, trailing, footer }: any) => (
+  PipesList: ({ pipes, onSelectPipe, action, footer }: ComponentProps<typeof PipesList>) => (
     <div data-testid="pipes-list" data-count={pipes.length} onClickCapture={event => {
       // Model a background list's keyboard-dismiss capture across modal ancestry.
       if ((event.target as Element).closest('[data-testid="feed-title-choice"]')) event.stopPropagation();
@@ -24,8 +25,14 @@ vi.mock("@features/pipes/components/PipesList", () => ({
       >
         Select {pipes[0].name}
       </button>
-      {compactAction?.label(pipes[0]) && <button onClick={() => compactAction.onPress(pipes[0])}>{compactAction.label(pipes[0])}</button>}
-      {pipes.map((pipe: PipeModel) => <div key={pipe.id}>{trailing?.(pipe)}</div>)}
+      {action && (
+        <>
+          <button onClick={() => action.onPress(pipes[0])}>{action.menuLabel}</button>
+          {pipes.map(pipe => (
+            <button key={pipe.id} aria-label={action.accessibilityLabel(pipe)} onClick={() => action.onPress(pipe)} />
+          ))}
+        </>
+      )}
       {footer}
     </div>
   ),

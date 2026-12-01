@@ -1,1 +1,1 @@
-export { PipeBox, ChildSnapshot } from "./PipeBox";
+export { PipeBox } from "./PipeBox";

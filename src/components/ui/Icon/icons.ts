@@ -107,6 +107,7 @@ const CURATED_ICONS = [
   { name: "overflow-pipe", family: "Internal" as const },
   { name: "pipe-creation", family: "Internal" as const },
   { name: "pipe-deletion", family: "Internal" as const },
+  { name: "pipe-fork", family: "Internal" as const },
   { name: "settlement", family: "Internal" as const },
   { name: "valve", family: "Internal" as const },
 ] as const satisfies readonly CuratedIcon[];
