@@ -1,9 +1,27 @@
 # UI Contracts
 
-Read for feature UI, forms, inputs, modals, and component organization. The
+Read before designing, creating, or updating any UI element. The
 input dispatcher's detailed public contract is in [Input](input.md). Apply the
 global [code-quality guide](engineering-principles.md) to interface and ownership
 decisions.
+
+## UI Element Spacing
+
+- Choose spacing by purpose. Zero is valid, two logical units suit compact
+  details, and multiples of four are the default for larger spaces. Reuse
+  equivalent gaps and give distinct groups more separation than related items.
+- Set vertical and horizontal padding independently. For a dense row, start
+  with zero extra vertical padding when its existing minimum height already
+  gives the content room. When the content needs more clearance, try two units
+  per side before moving to four. Choose horizontal padding for alignment and
+  readability.
+- Give each space one owner. Use component padding for space between content and
+  its edge. Let the parent set spacing between siblings through `gap`, or through
+  margins where the layout requires them. Use one of those for each sibling gap.
+- Check the finished height using the text line height or icon size, top and
+  bottom padding, borders, and any minimum height. Then check several stacked
+  rows with their gaps, since small additions repeat. Preserve accessible hit
+  areas and let elements grow as text wraps or scales.
 
 ## Ownership
 
@@ -163,7 +181,7 @@ they do not introduce another persisted pipe type. An inner pipe can be an
 intermediate parent or a childless drain.
 
 Creation requires an explicit choice. The plus creation modal starts its type
-picker collapsed; Add pipe from the feeds list and Add child pipe start it open,
+picker collapsed; Add new pipe from the feeds list and Add child pipe start it open,
 including after clearing the form. Contextual Add child shows feeds disabled,
 preselects a changeable owner, and retains that restriction after owner changes.
 Without a feed, inner choices are disabled and their section explains why. Root

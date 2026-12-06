@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { useEffect } from "react";
 import { render as renderComponent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,7 +31,6 @@ const mocks = vi.hoisted(() => ({
     updatedAt: 1,
   },
   historyOptions: undefined as any,
-  historyMounts: vi.fn(),
 }));
 
 vi.mock("@features/statistics/preferences/MonthlyCardPreference", () => ({
@@ -74,19 +72,13 @@ vi.mock("@ui/SlideToggle", () => ({
   ),
 }));
 vi.mock("@features/pipes/InnerPipesScreen", () => ({
-  InnerPipesScreen: () => null,
+  InnerPipesScreen: () => <div data-testid="selected-pipe-screen" />,
 }));
 vi.mock("@features/pipes/PipeTreeView", () => ({ PipeTreeView: () => null }));
 vi.mock("@features/pipes/FeedListScreen", () => ({
   FeedListScreen: ({ pipes }: any) => (
     <div data-testid="feed-order">{pipes.map((pipe: any) => pipe.id).join(",")}</div>
   ),
-}));
-vi.mock("@features/transactions/history/MixedHistoryFeed/MixedHistoryFeed", () => ({
-  MixedHistoryFeed: ({ filters, recent, enabled }: { filters?: { pipeIds?: string[] }; recent?: boolean; enabled?: boolean }) => {
-    useEffect(() => { mocks.historyMounts(); }, []);
-    return <div data-testid="latest-list" data-pipe-ids={filters?.pipeIds?.join(",")} data-recent={String(recent)} data-enabled={String(enabled)} />;
-  },
 }));
 vi.mock("@features/statistics/CurrentMonthReportContext", () => ({
   useCurrentMonthReportContext: () => ({
@@ -152,25 +144,23 @@ describe("Pipes Android back handling", () => {
     await waitFor(() => expect(mocks.selectPipe).toHaveBeenCalledWith(["root", "child"]));
     expect(onPipeOpened).toHaveBeenCalledOnce();
   });
-  it("resets collapsed history and tree mode when a deep link opens a pipe", async () => {
+  it("leaves tree mode when a deep link resolves to a pipe", async () => {
     const user = userEvent.setup();
-    mocks.allPipes = [{ id: "root", name: "Travel" }, { id: "other", name: "Savings" }];
+    mocks.allPipes = [{ id: "root", name: "Travel" }];
     mocks.selectedPipePath = ["root"];
     mocks.selectedName = "Travel";
     const { rerender } = render(<PipesScreen />);
 
-    await user.click(screen.getByRole("button", { name: "Collapse latest transactions" }));
-    rerender(<PipesScreen openPipeId="root" />);
-    expect(screen.getByRole("button", { name: "Collapse latest transactions" })).toBeDefined();
-
+    expect(screen.getByTestId("selected-pipe-screen")).toBeDefined();
     await user.click(screen.getByTestId("mode-toggle"));
-    expect(screen.queryByText("Latest transactions")).toBeNull();
-    mocks.allPipes = [{ id: "root", name: "Travel" }];
+    expect(screen.queryByTestId("selected-pipe-screen")).toBeNull();
+
     rerender(<PipesScreen openPipeId="other" />);
-    expect(screen.queryByText("Latest transactions")).toBeNull();
+    expect(screen.queryByTestId("selected-pipe-screen")).toBeNull();
     mocks.allPipes = [{ id: "root", name: "Travel" }, { id: "other", name: "Savings" }];
     rerender(<PipesScreen openPipeId="other" />);
-    expect(screen.getByRole("button", { name: "Collapse latest transactions" })).toBeDefined();
+    expect(screen.getByTestId("selected-pipe-screen")).toBeDefined();
+    expect(mocks.selectPipe).toHaveBeenCalledWith(["other"]);
   });
   beforeEach(() => {
     vi.clearAllMocks();
@@ -280,7 +270,7 @@ describe("Pipes Android back handling", () => {
     expect(mocks.remove).toHaveBeenCalledTimes(2);
   });
 
-  it("shows the live report above feeds and opens detail without Latest transactions", async () => {
+  it("shows the live report above feeds and opens the report without mounting the selected-pipe view", async () => {
     const user = userEvent.setup();
     const onOpenCurrentReport = vi.fn();
     mocks.allPipes = [{ id: "leaf", name: "Groceries", icon: "cart" }];
@@ -291,44 +281,24 @@ describe("Pipes Android back handling", () => {
     rerender(<PipesScreen onOpenCurrentReport={onOpenCurrentReport} />);
     expect(screen.queryByTestId("offender-pipe-icon")).toBeNull();
     expect(screen.getByTestId("feed-order")).toBeDefined();
-    expect(screen.queryByText("Latest transactions")).toBeNull();
-    expect(mocks.historyMounts).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("selected-pipe-screen")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open June 2026 live spending report" }));
     expect(onOpenCurrentReport).toHaveBeenCalledOnce();
   });
 
-  it("shows collapsible recent subtree history after selecting a pipe, but not on the main view", async () => {
-    const user = userEvent.setup();
-    mocks.allPipes = [
-      { id: "root", name: "Travel" },
-      { id: "child", name: "Madrid", parentId: "root" },
-    ];
+  it("mounts the selected-pipe screen only while a pipe is selected", () => {
     const { rerender } = render(<PipesScreen />);
-    expect(screen.queryByText("Latest transactions")).toBeNull();
-    expect(screen.queryByTestId("latest-list")).toBeNull();
+    expect(screen.queryByTestId("selected-pipe-screen")).toBeNull();
 
     mocks.selectedPipePath = ["root"];
     mocks.selectedName = "Travel";
     rerender(<PipesScreen />);
-    expect(screen.getByText("Latest transactions")).toBeDefined();
-    expect(screen.getByTestId("latest-list").getAttribute("data-pipe-ids")).toBe("root,child");
-    expect(screen.getByTestId("latest-list").getAttribute("data-recent")).toBe("true");
-    expect(screen.getByTestId("latest-list").getAttribute("data-enabled")).toBe("true");
-    await user.click(screen.getByRole("button", { name: "Collapse latest transactions" }));
-    expect(screen.getByRole("button", { name: "Expand latest transactions" })).toBeDefined();
-    expect(screen.getByTestId("latest-list").parentElement?.style.display).toBe("none");
-    expect(screen.getByTestId("latest-list").getAttribute("data-enabled")).toBe("false");
-    await user.click(screen.getByRole("button", { name: "Expand latest transactions" }));
-    expect(screen.getByRole("button", { name: "Collapse latest transactions" })).toBeDefined();
-    expect(screen.getByTestId("latest-list")).toBeDefined();
-    expect(screen.getByTestId("latest-list").getAttribute("data-enabled")).toBe("true");
-    expect(mocks.historyMounts).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("selected-pipe-screen")).toBeDefined();
 
     mocks.selectedPipePath = [];
     mocks.selectedName = null;
     rerender(<PipesScreen />);
-    expect(screen.queryByText("Latest transactions")).toBeNull();
-    expect(screen.queryByTestId("latest-list")).toBeNull();
+    expect(screen.queryByTestId("selected-pipe-screen")).toBeNull();
   });
 
   it("hides the report card in tree view without resetting the shared report", async () => {

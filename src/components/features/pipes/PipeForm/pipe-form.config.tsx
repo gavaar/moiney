@@ -49,7 +49,7 @@ export function buildPipeForm({ pipes, catalog, disabled, loading, draft, now, p
               title: "Feeds",
               itemIds: allChoices.filter(item => item.group === "feeds").map(item => item.id),
               info: "Where money enters your pipe network. Choose a basic feed or a boiler that also tracks contributions." +
-                (!policy.allowRootCreation ? " To create a feed, use Add pipe outside an existing pipe." : ""),
+                (!policy.allowRootCreation ? " To create a feed, choose Add new pipe from the feed list." : ""),
             },
           ] : []),
           {

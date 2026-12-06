@@ -153,7 +153,7 @@ export function PipeBars({
     Math.abs(expected),
   );
   return (
-    <View className="gap-1 pb-3">
+    <View className="gap-1">
       <FedBarRow
         fed={fed}
         pendingFedAdjustment={pendingFedAdjustment}

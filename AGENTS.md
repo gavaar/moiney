@@ -5,8 +5,8 @@
 Expo/React Native, Expo Router, NativeWind, Convex, strict TypeScript, Bun, and
 Vitest. `package.json` owns dependency versions and available scripts.
 
-Read only the guides relevant to the task before editing; do not preload all
-references. Follow cross-links when the change touches their contracts.
+Read the guides listed for your task before starting the relevant work. Follow
+cross-links when the task touches their contracts.
 Repository instructions, installed dependency versions, and existing project
 architecture override generic skill examples. Adapt package-manager commands to
 the scripts in `package.json`.
@@ -22,7 +22,7 @@ the scripts in `package.json`.
 | Authentication, sessions, or recovery | `docs/domain/auth.md` |
 | Transaction caching, history loading, or usage ranking | `docs/domain/history-cache.md` |
 | Pipe statistics or monthly summaries | `docs/domain/reporting.md` |
-| Feature UI, forms, inputs, modals, or naming | `docs/ui.md` |
+| Designing, creating, or updating any UI element, including shared primitives, feature UI, and visual-only changes | [UI Contracts](docs/ui.md), including [UI Element Spacing](docs/ui.md#ui-element-spacing) |
 | Input dispatcher or variant changes | `docs/input.md` |
 | Test design, seam selection, or local verification | `docs/agents/reference-map.md` and `docs/agents/testing.md` |
 | Decision status or finding a domain contract | `docs/domain-decisions.md` |
