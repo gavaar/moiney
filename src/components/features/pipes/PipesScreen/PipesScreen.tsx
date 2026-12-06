@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BackHandler, Pressable, Text, View } from "react-native";
+import { BackHandler, View } from "react-native";
 import { StackActions, useFocusEffect } from "expo-router/react-navigation";
 import { useNavigation } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppScreenHeader } from "@features/app/AppScreenHeader";
 import { SlideToggle } from "@ui/SlideToggle";
 import { useTreeCollapse } from "@ui/TreeList";
-import { Icon } from "@ui/Icon";
 import { CurrentMonthStatisticsCard } from "@features/statistics/CurrentMonthStatisticsCard";
 import { useMonthlyCardPreference } from "@features/statistics/preferences/MonthlyCardPreference";
-import { colors } from "@/lib/styles";
 import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import { usePipeSelection } from "@features/pipes/context/PipeSelectionContext";
 import { InnerPipesScreen } from "@features/pipes/InnerPipesScreen";
@@ -18,26 +16,22 @@ import { FeedListScreen } from "@features/pipes/FeedListScreen";
 import { orderFeedsByEventTreeUsage } from "@features/transactions/history/events/event-usage";
 import { useEventHistoryCache } from "@features/transactions/cache/EventHistoryCacheContext";
 import { useEventHistory } from "@features/transactions/cache/useEventHistory";
-import { getSubtreePipeIds } from "@features/pipes/data/subtree";
-import { MixedHistoryFeed } from "@features/transactions/history/MixedHistoryFeed/MixedHistoryFeed";
 import { usePipesStackReturn } from "@features/app/PipesNavigationProvider/PipesNavigationProvider";
 
 export function PipesScreen({ openPipeId, onPipeOpened, onOpenCurrentReport }: { openPipeId?: string; onPipeOpened?: () => void; onOpenCurrentReport?: () => void } = {}) {
   const navigation = useNavigation();
   const [treeMode, setTreeMode] = useState(false);
   const treeCollapse = useTreeCollapse();
-  const [latestExpanded, setLatestExpanded] = useState(true);
   const { selectedName, selectedPipePath, selectPipe, deselectPipe } = usePipeSelection();
   const returnToIndex = useCallback(() => navigation.dispatch(StackActions.popTo("index")), [navigation]);
   usePipesStackReturn(returnToIndex);
-  const { allPipes, childrenByParent, feeds, isLoading } = usePipeCatalog();
+  const { allPipes, feeds, isLoading } = usePipeCatalog();
   const resolvedOpenPipeId = openPipeId && allPipes?.some((pipe) => pipe.id === openPipeId) ? openPipeId : undefined;
   const [lastOpenPipeId, setLastOpenPipeId] = useState(resolvedOpenPipeId);
   if (lastOpenPipeId !== resolvedOpenPipeId) {
     setLastOpenPipeId(resolvedOpenPipeId);
     if (resolvedOpenPipeId) {
       setTreeMode(false);
-      setLatestExpanded(true);
     }
   }
   const { ready, showInMain } = useMonthlyCardPreference();
@@ -103,7 +97,6 @@ export function PipesScreen({ openPipeId, onPipeOpened, onOpenCurrentReport }: {
             value={treeMode ? "tree" : "bar"}
             onChange={(v) => {
               setTreeMode(v === "tree");
-              setLatestExpanded(true);
               if (v === "tree") deselectPipe();
             }}
           />
@@ -125,32 +118,7 @@ export function PipesScreen({ openPipeId, onPipeOpened, onOpenCurrentReport }: {
             }}
           />
         ) : selectedName ? (
-          <View className="flex-1">
-            <View style={{ flex: latestExpanded ? 3 : 1 }}>
-              <InnerPipesScreen />
-            </View>
-            {allPipes && selectedPipePath.length > 0 ? (
-              <View className="overflow-hidden" style={{ flex: latestExpanded ? 2 : 0 }}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${latestExpanded ? "Collapse" : "Expand"} latest transactions`}
-                  accessibilityState={{ expanded: latestExpanded }}
-                  onPress={() => setLatestExpanded((expanded) => !expanded)}
-                  className="my-2 flex-row items-center justify-between rounded-md bg-surface px-3 py-2"
-                >
-                  <Text className="text-base font-semibold text-text">Latest transactions</Text>
-                  <Icon name={latestExpanded ? "chevron-down" : "chevron-up"} size={18} color={colors.text} />
-                </Pressable>
-                <View className="flex-1" style={{ display: latestExpanded ? "flex" : "none" }}>
-                  <MixedHistoryFeed
-                    recent
-                    enabled={latestExpanded}
-                    filters={{ pipeIds: getSubtreePipeIds(childrenByParent, selectedPipePath[selectedPipePath.length - 1]) ?? [] }}
-                  />
-                </View>
-              </View>
-            ) : null}
-          </View>
+          <InnerPipesScreen openPipeId={resolvedOpenPipeId} />
         ) : (
           <FeedListScreen
             isLoading={isLoading}

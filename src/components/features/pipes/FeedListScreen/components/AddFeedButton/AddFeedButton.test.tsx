@@ -26,16 +26,16 @@ function finishAnimations() {
 }
 function open(kind = "Basic feed") {
   render(<ConfirmModalProvider><AddFeedButton /></ConfirmModalProvider>);
-  click("Add pipe");
+  click("Add new pipe");
   click(kind);
 }
 
 describe("root-list shared pipe creation", () => {
   beforeEach(() => { vi.clearAllMocks(); addFeed.mockResolvedValue(undefined); });
 
-  it("starts Add pipe with the type picker open and editable identity fields", () => {
+  it("starts Add new pipe with the type picker open and editable identity fields", () => {
     render(<ConfirmModalProvider><AddFeedButton /></ConfirmModalProvider>);
-    click("Add pipe");
+    click("Add new pipe");
     expect(screen.getByRole("button", { name: "Pipe type" }).getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("button", { name: "Basic feed" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Boiler" })).toBeTruthy();
@@ -47,7 +47,7 @@ describe("root-list shared pipe creation", () => {
 
   it.each(["backdrop", "Back"])("validates an empty picker on first %s and leaves a pristine draft on the next", async method => {
     render(<ConfirmModalProvider><AddFeedButton /></ConfirmModalProvider>);
-    click("Add pipe"); finishAnimations();
+    click("Add new pipe"); finishAnimations();
     const dismiss = () => method === "backdrop"
       ? fireEvent.click(screen.getByTestId("modal-backdrop"))
       : fireEvent.keyUp(document, { key: "Escape" });
@@ -60,7 +60,7 @@ describe("root-list shared pipe creation", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Pipe type" })).toBeNull());
     expect(screen.queryByText("Discard changes?")).toBeNull();
     expect(addFeed).not.toHaveBeenCalled();
-    click("Add pipe");
+    click("Add new pipe");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("button", { name: "Pipe type" }).getAttribute("aria-expanded")).toBe("true");
   });
@@ -159,7 +159,7 @@ describe("root-list shared pipe creation", () => {
     expect(screen.getByLabelText("Name").getAttribute("value")).toBe("Savings");
     fireEvent.click(screen.getByTestId("modal-backdrop")); click("Discard changes");
     await waitFor(() => expect(screen.queryByLabelText("Name")).toBeNull());
-    click("Add pipe"); click("Basic feed"); expect(screen.getByLabelText("Name").getAttribute("value")).toBe("");
+    click("Add new pipe"); click("Basic feed"); expect(screen.getByLabelText("Name").getAttribute("value")).toBe("");
   });
 
   it("retains values on failure and starts fresh after success", async () => {
@@ -173,7 +173,7 @@ describe("root-list shared pipe creation", () => {
     await user.click(screen.getByRole("button", { name: "Submit" }));
     expect(addFeed).toHaveBeenCalledTimes(2);
     expect(screen.queryByLabelText("Name")).toBeNull();
-    click("Add pipe"); click("Boiler"); expect(screen.getByLabelText("Name").getAttribute("value")).toBe("");
+    click("Add new pipe"); click("Boiler"); expect(screen.getByLabelText("Name").getAttribute("value")).toBe("");
   });
 
   it("blocks dismissal, field editing and repeated submissions while saving, then unlocks on failure", async () => {

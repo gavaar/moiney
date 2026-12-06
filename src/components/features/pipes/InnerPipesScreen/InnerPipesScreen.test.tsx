@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render as renderComponent, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentPropsWithRef, ReactNode } from "react";
-import type { LayoutChangeEvent } from "react-native";
+import { Keyboard, type KeyboardEvent, type LayoutChangeEvent, type ScrollViewProps } from "react-native";
 import { ConfirmModalProvider } from "@ui/ConfirmModal";
 import userEvent from "@testing-library/user-event";
 import { InnerPipesScreen } from "./InnerPipesScreen";
@@ -23,8 +23,10 @@ vi.mock("react-native", async (importOriginal) => {
       }
       return <actual.View {...props} />;
     },
-    ScrollView: ({ children, keyboardShouldPersistTaps }: any) => (
+    ScrollView: ({ children, keyboardShouldPersistTaps, accessibilityRole, accessibilityLabel }: ScrollViewProps) => (
       <div
+        role={accessibilityRole}
+        aria-label={accessibilityLabel}
         data-testid="amount-form-scroll"
         data-keyboard-should-persist-taps={keyboardShouldPersistTaps}
       >
@@ -97,6 +99,12 @@ vi.mock("@features/components/AmountForm", () => ({
   AmountForm: () => <div data-testid="spent-form" />,
 }));
 
+vi.mock("@features/transactions/history/MixedHistoryFeed/MixedHistoryFeed", () => ({
+  MixedHistoryFeed: ({ filters, recent, enabled }: { filters: { pipeIds: string[] }; recent: boolean; enabled: boolean }) => (
+    <button disabled={!enabled}>{recent ? "Recent history" : "Full history"} for {filters.pipeIds.join(", ")}</button>
+  ),
+}));
+
 const mockUsePipeSelection = vi.fn();
 
 vi.mock("@features/pipes/context/PipeSelectionContext", async (importOriginal) => {
@@ -128,6 +136,142 @@ describe("InnerPipesScreen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockMonthlySpending = [];
+  });
+
+  it("shows Stats below the pipe list and opens the existing recent subtree history in Latest", async () => {
+    const user = userEvent.setup();
+    const parent = { ...childPipe1, id: "parent", name: "Household" };
+    mockUsePipeSelection.mockReturnValue({
+      ...baseMock,
+      selectedPipePath: [parent.id],
+      selectedPipe: parent,
+      allPipes: [parent, childPipe2],
+      childrenByParent: new Map([[parent.id, [childPipe2]]]),
+    });
+    render(<InnerPipesScreen />);
+
+    const list = screen.getByTestId("pipes-list");
+    const stats = screen.getByRole("tabpanel", { name: "Stats" });
+    const details = stats.parentElement!;
+    expect(list.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(stats).getByTestId("bar-fed-fill")).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Recent history for/ })).toBeNull();
+
+    await user.click(screen.getByRole("tab", { name: "Latest" }));
+    const history = screen.getByRole("button", { name: "Recent history for parent, child-2" });
+    expect(history.hasAttribute("disabled")).toBe(false);
+    expect(screen.queryByRole("tabpanel", { name: "Stats" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Collapse Pipe details" }));
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+    expect(getComputedStyle(details).flexGrow).toBe("0");
+    expect(history.hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Expand Pipe details" }));
+    expect(screen.getByRole("button", { name: "Recent history for parent, child-2" })).toBe(history);
+    expect(history.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("carries the panel state between pipes and resets it on a new explicit pipe link", async () => {
+    const user = userEvent.setup();
+    const parent = { ...childPipe1, id: "parent", name: "Household" };
+    const catalog = {
+      allPipes: [parent, childPipe2],
+      childrenByParent: new Map([[parent.id, [childPipe2]]]),
+    };
+    mockUsePipeSelection.mockReturnValue({
+      ...baseMock, ...catalog, selectedPipePath: [parent.id], selectedPipe: parent,
+    });
+    const { rerender } = render(<InnerPipesScreen />);
+    await user.click(screen.getByRole("tab", { name: "Latest" }));
+    await user.click(screen.getByRole("button", { name: "Collapse Pipe details" }));
+
+    mockUsePipeSelection.mockReturnValue({
+      ...baseMock, ...catalog, selectedPipePath: [parent.id, childPipe2.id], selectedPipe: childPipe2,
+    });
+    rerender(<InnerPipesScreen />);
+    const form = screen.getByTestId("spent-form");
+    expect(form.compareDocumentPosition(screen.getByRole("tablist")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Latest", selected: true })).toBeDefined();
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Expand Pipe details" }));
+    expect(screen.getByRole("button", { name: "Recent history for child-2" })).toBeDefined();
+
+    rerender(<InnerPipesScreen openPipeId={childPipe2.id} />);
+    expect(screen.getByRole("tab", { name: "Stats", selected: true })).toBeDefined();
+    expect(screen.getByRole("tabpanel", { name: "Stats" })).toBeDefined();
+    expect(screen.getByTestId("spent-form")).toBe(form);
+
+    await user.click(screen.getByRole("button", { name: "Collapse Pipe details" }));
+    rerender(<InnerPipesScreen />);
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+  });
+
+  it("temporarily collapses the expense form panel while the native keyboard is visible", async () => {
+    const user = userEvent.setup();
+    const addListener = vi.spyOn(Keyboard, "addListener");
+    const dismiss = vi.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+    const frame = { width: 400, height: 300, screenX: 0, screenY: 500 };
+    const event: KeyboardEvent = { startCoordinates: frame, endCoordinates: frame, duration: 0, easing: "keyboard" };
+    mockUsePipeSelection.mockReturnValue({
+      ...baseMock, selectedPipePath: [childPipe1.id], selectedPipe: childPipe1, allPipes: [childPipe1],
+    });
+    render(<InnerPipesScreen />);
+    const emit = (type: "keyboardDidShow" | "keyboardDidHide") => {
+      act(() => addListener.mock.calls.filter(([name]) => name === type).forEach(([, listener]) => listener(event)));
+    };
+
+    await user.click(screen.getByRole("tab", { name: "Latest" }));
+    const history = screen.getByRole("button", { name: "Recent history for child-1" });
+
+    emit("keyboardDidShow");
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+    expect(history.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("tab", { name: "Latest", selected: true })).toBeDefined();
+    emit("keyboardDidHide");
+    expect(screen.getByRole("tabpanel", { name: "Latest" })).toBeDefined();
+
+    await user.click(screen.getByRole("button", { name: "Collapse Pipe details" }));
+    emit("keyboardDidShow");
+    emit("keyboardDidHide");
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+
+    emit("keyboardDidShow");
+    await user.click(screen.getByRole("tab", { name: "Stats" }));
+    expect(dismiss).toHaveBeenCalledOnce();
+    emit("keyboardDidHide");
+    expect(screen.getByRole("tabpanel", { name: "Stats" })).toBeDefined();
+
+    emit("keyboardDidShow");
+    await user.click(screen.getByRole("button", { name: "Expand Pipe details" }));
+    expect(dismiss).toHaveBeenCalledTimes(2);
+    emit("keyboardDidHide");
+    expect(screen.getByRole("tabpanel", { name: "Stats" })).toBeDefined();
+  });
+
+  it("collapses the expense form panel when a mobile browser keyboard reduces the visual viewport", () => {
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, scale: 1 });
+    vi.stubGlobal("visualViewport", viewport);
+    try {
+      mockUsePipeSelection.mockReturnValue({
+        ...baseMock, selectedPipePath: [childPipe1.id], selectedPipe: childPipe1, allPipes: [childPipe1],
+      });
+      render(<InnerPipesScreen />);
+      const resize = (height: number, scale = 1) => {
+        viewport.height = height;
+        viewport.scale = scale;
+        act(() => viewport.dispatchEvent(new Event("resize")));
+      };
+
+      resize(window.innerHeight - 250, 1.5);
+      expect(screen.getByRole("tabpanel", { name: "Stats" })).toBeDefined();
+      resize(window.innerHeight - 250);
+      expect(screen.queryByRole("tabpanel")).toBeNull();
+      resize(window.innerHeight);
+      expect(screen.getByRole("tabpanel", { name: "Stats" })).toBeDefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("uses the shared monthly report for the daily card without changing settlement statistics", () => {
