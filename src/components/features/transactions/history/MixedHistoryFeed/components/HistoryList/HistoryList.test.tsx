@@ -278,6 +278,26 @@ describe("loaded event History interaction", () => {
     expect(mocks.query).not.toHaveBeenCalled();
   });
 
+  it("shows a self-destruct pipe's creation month as Created and its deletion month as Deleted", () => {
+    const creationDate = Date.UTC(2026, 4, 22);
+    const creation: HistoryEntry = {
+      ...trip,
+      id: id("created-trip"),
+      operationId: id("created-trip"),
+      type: "pipe_creation",
+      occurredAt: creationDate,
+      createdAt: creationDate,
+    };
+    render(<HistoryList {...props} entries={[creation, { ...settlement, cause: "self_destruct" }, trip]} />);
+    const created = within(screen.getByLabelText("Madrid, pipe created, May 22, 2026, pipe now deleted"));
+    expect(created.getByText("Created")).toBeTruthy();
+    expect(created.getByText("May 22, 2026")).toBeTruthy();
+    const archive = within(screen.getByRole("button", { name: "Madrid archived history" }));
+    expect(archive.getByText("Deleted")).toBeTruthy();
+    expect(archive.getByText("Jun 15, 2026")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Event type: Created pipe" })).toBeTruthy();
+  });
+
   it("keeps live creation entries informational without routing or fetching financial history", async () => {
     render(<HistoryList {...props} entries={[{ ...trip, type: "pipe_creation" }]} />);
     await userEvent.click(screen.getByText("Madrid"));
@@ -321,7 +341,7 @@ describe("loaded event History interaction", () => {
     expect(screen.queryByTestId("pipe-creation")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Expand Madrid history" }));
     expect(screen.getByRole("button", { name: "Madrid archived history", expanded: true })).toBe(header);
-    expect(screen.getByLabelText("Madrid, pipe created, Jun 15, 2026, pipe now deleted")).toBeTruthy();
+    expect(within(screen.getByLabelText("Madrid, pipe created, Jun 15, 2026, pipe now deleted")).getByText("Created")).toBeTruthy();
     expect(screen.getByLabelText("Madrid, pipe deleted, Jun 15, 2026")).toBeTruthy();
     expect(screen.getByRole("button", { name: "View Madrid settlement" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open Madrid" })).toBeNull();

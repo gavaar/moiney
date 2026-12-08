@@ -31,7 +31,7 @@ export function prepareHistoryRows(history: readonly (EventHistoryRow | MonthlyE
     }
     if (row.kind === "archive") roots.push({
       item: { kind: "archive", key: row.id, depth: 0, branch: [], archive: row },
-      children: row.loadedSummary.count > 0 ? row.rows.map((child, index) => eventNode(child, `${row.id}:`, [index < row.rows.length - 1])) : undefined,
+      children: row.expansion?.rows.map((child, index, children) => eventNode(child, `${row.id}:`, [index < children.length - 1])),
     });
     else roots.push(eventNode(row, "", []));
   }

@@ -5,9 +5,16 @@ import { recognizedHistoryEntries } from './event-types';
 import type { DeletedPipeEntry } from '@features/pipes/data/deletedPipes';
 export type EventArchiveSummary = { count: number; spent: number; oldestDate: number | null; latestDate: number | null };
 export type MonthlyEventArchive = {
-  kind: 'archive'; id: string; pipeId: Id<'pipes'>; month: string;
-  event: DeletedPipeEntry; entries: HistoryEntry[]; rows: EventHistoryRow[];
-  loadedSummary: EventArchiveSummary; latestDate: number; createdAt: number;
+  kind: 'archive';
+  id: string;
+  pipeId: Id<'pipes'>;
+  month: string;
+  event: Extract<EventHistoryRow, { kind: 'lifecycle' }>['event'];
+  entries: HistoryEntry[];
+  // Only months with loaded financial operations or settlements have children to reveal.
+  expansion?: { rows: EventHistoryRow[]; summary: EventArchiveSummary };
+  latestDate: number;
+  createdAt: number;
 };
 
 function summarizeRows(rows: EventHistoryRow[]): EventArchiveSummary {
@@ -73,16 +80,20 @@ export function groupMonthlyEventHistory(
   const rows: (EventHistoryRow | MonthlyEventArchive)[] = groupHistoryEvents(ordinary, visiblePipeIds);
   for (const [id, archive] of archives) {
     const nested = groupHistoryEvents(archive.entries, [archive.event.pipeId]);
+    const summary = summarizeRows(nested);
+    const expansion = summary.count > 0 ? { rows: nested, summary } : undefined;
     const newest = [...archive.entries].sort((a, b) => b.occurredAt - a.occurredAt || b.createdAt - a.createdAt || b.id.localeCompare(a.id))[0];
+    const event = !expansion && (newest.type === 'pipe_creation' || newest.type === 'pipe_deletion')
+      ? newest
+      : archive.event;
     rows.push({
       kind: 'archive',
       id,
       pipeId: archive.event.pipeId,
       month: archive.month,
-      event: archive.event,
+      event,
       entries: archive.entries,
-      rows: nested,
-      loadedSummary: summarizeRows(nested),
+      expansion,
       latestDate: newest.occurredAt,
       createdAt: newest.createdAt,
     });
