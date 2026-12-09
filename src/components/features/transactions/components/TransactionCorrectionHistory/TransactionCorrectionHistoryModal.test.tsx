@@ -20,6 +20,7 @@ vi.mock("@ui/Button", () => ({
 
 describe("TransactionCorrectionHistoryModal", () => {
   const onClose = vi.fn();
+  const getPipeName = () => undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -44,6 +45,7 @@ describe("TransactionCorrectionHistoryModal", () => {
         visible
         operationId={"operation-1" as Id<"events">}
         transactionTitle="coffee"
+        getPipeName={getPipeName}
         onClose={onClose}
       />,
     );
@@ -66,7 +68,15 @@ describe("TransactionCorrectionHistoryModal", () => {
       isLoading: false,
       loadMore: vi.fn(),
     });
-    render(<TransactionCorrectionHistoryModal visible operationId={"operation" as Id<"events">} transactionTitle="coffee" onClose={onClose} />);
+    render(
+      <TransactionCorrectionHistoryModal
+        visible
+        operationId={"operation" as Id<"events">}
+        transactionTitle="coffee"
+        getPipeName={getPipeName}
+        onClose={onClose}
+      />,
+    );
     expect(screen.getAllByText("Amount changed").length).toBeLessThan(200);
   });
 });

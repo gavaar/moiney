@@ -113,7 +113,10 @@ open a bounded, virtualized picker from the shared field; there is no inline
 presentation. Pickers fit their contents up to the available modal height, then
 scroll; short lists remain compact. Multiple selections expose checkbox semantics. Optional `loading`
 displays a loading indicator in the trigger and prevents selection while loading.
-Empty lists display an empty state inside the picker.
+Empty lists display an empty state inside the picker. Multiple select emits
+`onChange` on each toggle by default. With `commitOn="close"`, toggles update a
+picker-owned draft and dismissal emits one change if the selected IDs differ,
+regardless of order. An external selection change replaces the draft.
 Optional `tree` supplies presentation relationships (`id`, `label`, optional
 `parentId`, and `selectable`) for the supplied items. Tree state tells renderers
 whether a row is a root, structural-only, selected, or multiple-select; it is absent

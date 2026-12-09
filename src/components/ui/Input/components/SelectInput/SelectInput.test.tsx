@@ -173,6 +173,63 @@ describe("SelectInput", () => {
     );
   });
 
+  it("commits a changed selection once on dismissal and ignores a different order of the same IDs", () => {
+    const onChange = vi.fn();
+    function Controlled() {
+      const [value, setValue] = useState(["1", "2"]);
+      return (
+        <SelectMultipleInput
+          label="Pipes"
+          commitOn="close"
+          items={items}
+          renderItem={item => <>{item.name}</>}
+          value={value}
+          onChange={next => { onChange(next); setValue(next); }}
+        />
+      );
+    }
+
+    render(<Controlled />);
+    const trigger = screen.getByRole("button", { name: "Pipes" });
+    const toggleGroceries = () => fireEvent.click(screen.getByRole("checkbox", { name: "Groceries" }));
+    const dismiss = () => fireEvent.click(screen.getByTestId("modal-backdrop"));
+    fireEvent.click(trigger);
+    toggleGroceries();
+    expect(screen.getByRole("checkbox", { name: "Groceries" }).getAttribute("aria-checked")).toBe("false");
+    expect(onChange).not.toHaveBeenCalled();
+    toggleGroceries();
+    dismiss();
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger);
+    toggleGroceries();
+    dismiss();
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(["2"]);
+    expect(trigger.textContent).toBe("1 selected");
+  });
+
+  it("honors a new controlled selection while a deferred picker is open", () => {
+    const onChange = vi.fn();
+    const picker = (value: string[]) => (
+      <SelectMultipleInput
+        label="Pipes"
+        commitOn="close"
+        items={items}
+        renderItem={item => <>{item.name}</>}
+        value={value}
+        onChange={onChange}
+      />
+    );
+    const { rerender } = render(picker([]));
+    fireEvent.click(screen.getByRole("button", { name: "Pipes" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Groceries" }));
+    rerender(picker(["2"]));
+    expect(screen.getByRole("checkbox", { name: "Groceries" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("checkbox", { name: "Salary" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByTestId("modal-backdrop"));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("shows label", () => {
     render(
       <SelectInput

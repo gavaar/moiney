@@ -47,7 +47,7 @@ describe("unknown history events", () => {
       ancestorIds: [],
     };
     expect(groupMonthlyEventHistory([future], [deleted])).toEqual([]);
-    expect(groupMonthlyEventHistory([future, expense], [deleted])).toMatchObject([{ kind: "archive", loadedSummary: { count: 1, spent: 100 }, entries: [expense] },]);
+    expect(groupMonthlyEventHistory([future, expense], [deleted])).toMatchObject([{ kind: "archive", expansion: { summary: { count: 1, spent: 100 } }, entries: [expense] },]);
     expect(getFrequentlyUsedEventSourcePipeIds([future])).toEqual([]);
     expect(getFrequentlyUsedEventSourcePipeIds([future, expense])).toEqual([expense.pipeId]);
   });

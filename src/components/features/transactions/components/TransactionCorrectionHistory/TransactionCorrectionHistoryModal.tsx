@@ -11,6 +11,7 @@ type Props = {
   visible: boolean;
   operationId: Id<"events">;
   transactionTitle: string;
+  getPipeName: (pipeId: Id<"pipes">) => string | undefined;
   onClose: () => void;
 };
 
@@ -32,6 +33,7 @@ export function TransactionCorrectionHistoryModal({
   visible,
   operationId,
   transactionTitle,
+  getPipeName,
   onClose,
 }: Props) {
   const { results, status, loadMore } = usePaginatedQuery(
@@ -39,6 +41,10 @@ export function TransactionCorrectionHistoryModal({
     { operationId },
     { initialNumItems: 20 },
   );
+
+  function formatPayer(pipeId: Id<"pipes"> | undefined): string {
+    return pipeId === undefined ? "No external payer" : getPipeName(pipeId) ?? "Unavailable pipe";
+  }
 
   return (
     <ModalShell visible={visible} onClose={onClose}>
@@ -96,6 +102,15 @@ export function TransactionCorrectionHistoryModal({
                     <Text className="text-text text-sm font-semibold">Date changed</Text>
                     <Text className="text-muted text-sm">
                       {formatDate(correction.previous.date)} → {formatDate(correction.current.date)}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {correction.previous.paidFrom !== correction.current.paidFrom ? (
+                  <View>
+                    <Text className="text-text text-sm font-semibold">Paid by</Text>
+                    <Text className="text-muted text-sm">
+                      {formatPayer(correction.previous.paidFrom)} → {formatPayer(correction.current.paidFrom)}
                     </Text>
                   </View>
                 ) : null}

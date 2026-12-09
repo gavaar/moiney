@@ -76,35 +76,89 @@ describe("HistoryScreen filters", () => {
     mocks.renderHistoryFeed.mockReset();
   });
 
-  it("offers parents for archived descendant history and applies and clears draft filters", async () => {
-    const user = userEvent.setup();
-    render(<HistoryScreen />);
+  it("keeps the previous history for an inverted date range and updates immediately once fixed", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 2, 1));
+    try {
+      render(<HistoryScreen />);
 
-    await user.type(screen.getByRole("textbox", { name: "Title contains" }), " Coffee ");
-    await user.click(screen.getByRole("button", { name: "From date" }));
-    await user.click(screen.getByRole("button", { name: "To date" }));
-    await user.click(screen.getByRole("button", { name: "Pipes" }));
-    expect(screen.getByRole("checkbox", { name: "Household" })).toBeTruthy();
-    await user.click(screen.getByRole("checkbox", { name: "Groceries" }));
-    await user.click(screen.getByTestId("modal-backdrop"));
+      fireEvent.click(screen.getByRole("button", { name: "To date" }));
+      expect(screen.getByRole("alert").textContent).toBe("From date must not be after to date.");
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({ fromDate: Date.UTC(2026, 2, 1) });
 
-    const now = new Date();
-    expect(mocks.renderHistoryFeed.mock.calls.at(-1)?.[0]).toEqual({
-      fromDate: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-    });
-    await user.click(screen.getByRole("button", { name: "Apply filters" }));
-    expect(mocks.renderHistoryFeed.mock.calls.at(-1)?.[0]).toEqual({
-      fromDate: Date.UTC(2026, 0, 1),
-      toDate: Date.UTC(2026, 1, 1, 23, 59, 59, 999),
-      pipeIds: ["groceries"],
-      title: "coffee",
-    });
-
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(mocks.renderHistoryFeed.mock.calls.at(-1)?.[0]).toEqual({});
+      fireEvent.click(screen.getByRole("button", { name: "From date" }));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({
+        fromDate: Date.UTC(2026, 0, 1),
+        toDate: Date.UTC(2026, 1, 1, 23, 59, 59, 999),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("retains exact parent and child filter selections when their branch is collapsed", async () => {
+  it("debounces title edits for 1000 ms while date changes use the last settled title", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 0, 15));
+    try {
+      render(<HistoryScreen />);
+      const title = screen.getByRole("textbox", { name: "Title contains" });
+      fireEvent.change(title, { target: { value: "Tea" } });
+      act(() => vi.advanceTimersByTime(1000));
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({ fromDate: Date.UTC(2026, 0, 1), title: "tea" });
+
+      fireEvent.change(title, { target: { value: "Cof" } });
+      act(() => vi.advanceTimersByTime(500));
+      fireEvent.change(title, { target: { value: " Coffee " } });
+      fireEvent.blur(title);
+      fireEvent.click(screen.getByRole("button", { name: "To date" }));
+      act(() => vi.advanceTimersByTime(999));
+      const dates = { fromDate: Date.UTC(2026, 0, 1), toDate: Date.UTC(2026, 1, 1, 23, 59, 59, 999) };
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({ ...dates, title: "tea" });
+
+      act(() => vi.advanceTimersByTime(1));
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({ ...dates, title: "coffee" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears every active filter immediately and discards a pending title", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 0, 15));
+    try {
+      render(<HistoryScreen />);
+      const title = screen.getByRole<HTMLInputElement>("textbox", { name: "Title contains" });
+      fireEvent.change(title, { target: { value: "Tea" } });
+      act(() => vi.advanceTimersByTime(1000));
+      fireEvent.click(screen.getByRole("button", { name: "To date" }));
+      fireEvent.change(title, { target: { value: "Coffee" } });
+      fireEvent.click(screen.getByRole("button", { name: "Pipes" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Groceries" }));
+      fireEvent.click(screen.getByTestId("modal-backdrop"));
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({
+        fromDate: Date.UTC(2026, 0, 1),
+        toDate: Date.UTC(2026, 1, 1, 23, 59, 59, 999),
+        pipeIds: ["groceries"],
+        title: "tea",
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({});
+      expect(title.value).toBe("");
+      expect(screen.getByRole("button", { name: "From date" }).getAttribute("data-value")).toBe("");
+      expect(screen.getByRole("button", { name: "To date" }).getAttribute("data-value")).toBe("");
+      expect(screen.getByRole("button", { name: "Pipes" }).textContent).toBe("Any pipe");
+      expect(screen.queryByRole("button", { name: "Apply filters" })).toBeNull();
+
+      act(() => vi.advanceTimersByTime(1000));
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("commits the final pipe selection when the picker closes, including collapsed children", async () => {
     render(<HistoryScreen />);
     await userEvent.click(screen.getByRole("button", { name: "Pipes" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Household" }));
@@ -113,25 +167,9 @@ describe("HistoryScreen filters", () => {
     await userEvent.click(screen.getByRole("button", { name: "Collapse Household" }));
     expect(screen.queryByRole("checkbox", { name: "Groceries" })).toBeNull();
     expect(screen.getByLabelText("1 selected inside")).toBeTruthy();
+    expect(mocks.renderHistoryFeed.mock.calls.at(-1)?.[0].pipeIds).toBeUndefined();
     await userEvent.click(screen.getByTestId("modal-backdrop"));
-    await userEvent.click(screen.getByRole("button", { name: "Apply filters" }));
     expect(mocks.renderHistoryFeed.mock.calls.at(-1)?.[0].pipeIds).toEqual(["parent", "groceries"]);
-  });
-
-  it("starts at the current month and keeps Clear empty when applying again", async () => {
-    const user = userEvent.setup();
-    const now = new Date();
-    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
-    render(<HistoryScreen />);
-
-    expect(screen.getByRole("button", { name: "From date" }).getAttribute("data-value"))
-      .toBe(new Date(start).toISOString());
-    expect(mocks.renderHistoryFeed.mock.calls.at(-1)?.[0]).toEqual({ fromDate: start });
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(screen.getByRole("button", { name: "From date" }).getAttribute("data-value"))
-      .toBe("");
-    await user.click(screen.getByRole("button", { name: "Apply filters" }));
-    expect(mocks.renderHistoryFeed.mock.calls.at(-1)?.[0]).toEqual({});
   });
 
   it("advances the untouched default filter and date control across UTC month rollover", () => {
@@ -167,13 +205,39 @@ describe("HistoryScreen filters", () => {
     }
   });
 
-  it("preserves explicitly applied filters when the UTC month changes", () => {
+  it("keeps the default advancing when the first date edit is invalid", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 2, 31, 23, 59));
+    try {
+      render(<HistoryScreen />);
+      fireEvent.click(screen.getByRole("button", { name: "To date" }));
+      expect(screen.getByRole("alert")).toBeTruthy();
+
+      act(() => vi.advanceTimersByTime(2 * 60 * 1000));
+      const april = Date.UTC(2026, 3, 1);
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({ fromDate: april });
+      expect(screen.getByRole("button", { name: "From date" }).getAttribute("data-value"))
+        .toBe(new Date(april).toISOString());
+      expect(screen.getByRole("alert")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "From date" }));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({
+        fromDate: Date.UTC(2026, 0, 1),
+        toDate: Date.UTC(2026, 1, 1, 23, 59, 59, 999),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("preserves effective filters when the UTC month changes", () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.UTC(2026, 0, 31, 23, 59));
     try {
       render(<HistoryScreen />);
       fireEvent.change(screen.getByRole("textbox", { name: "Title contains" }), { target: { value: "Coffee" } });
-      fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+      act(() => vi.advanceTimersByTime(1000));
 
       act(() => vi.advanceTimersByTime(2 * 60 * 1000));
 

@@ -5,6 +5,7 @@ import { ModalShell } from "@ui/Modal";
 import { OptionList, OptionRow } from "@ui/OptionList";
 import { TreeList, useTreeCollapse, type TreeItemState, type TreeNode } from "@ui/TreeList";
 import type { InputInteraction, InputTriggerProps, InputValueProps } from "../../input.types";
+import { sameSelectedIds } from "./select-input.helpers";
 
 type CommonSelectInputProps<Item extends { id: string }> = {
   accessibilityLabel?: string;
@@ -18,18 +19,30 @@ type CommonSelectInputProps<Item extends { id: string }> = {
 };
 
 export type SelectInputProps<Item extends { id: string } = { id: string }> = CommonSelectInputProps<Item> & InputValueProps<string | null, string>;
-export type SelectMultipleInputProps<Item extends { id: string } = { id: string }> = CommonSelectInputProps<Item> & InputValueProps<readonly string[], string[]>;
+export type SelectMultipleInputProps<Item extends { id: string } = { id: string }> = CommonSelectInputProps<Item> & InputValueProps<readonly string[], string[]> & {
+  /** In close mode, publish one change on dismissal if the selected IDs differ. */
+  commitOn?: "close";
+};
 
 type Props<Item extends { id: string }> = InputInteraction & InputTriggerProps & (
   | (SelectInputProps<Item> & { multiple?: false })
   | (SelectMultipleInputProps<Item> & { multiple: true })
 );
 
-export function SelectInput<Item extends { id: string }>({ accessibilityLabel, items, tree, renderItem, itemStyle, value, disabled, placeholder, multiple, onChange, loading = false, onFocusChange, onInteractionEnd, triggerClassName }: Props<Item>) {
+export function SelectInput<Item extends { id: string }>(props: Props<Item>) {
+  const { accessibilityLabel, items, tree, renderItem, itemStyle, value, disabled, placeholder, multiple, onChange, loading = false, onFocusChange, onInteractionEnd, triggerClassName } = props;
   const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<{ base: readonly string[]; ids: string[] } | null>(null);
   const collapse = useTreeCollapse();
   const inputLabel = accessibilityLabel;
   const interactionDisabled = disabled || loading;
+  const commitOnClose = props.multiple && props.commitOn === "close";
+  const pendingIds = commitOnClose && multiple && draft && sameSelectedIds(draft.base, value)
+    ? draft.ids
+    : null;
+  // An external selection change supersedes the current picker draft.
+  if (draft && pendingIds === null) setDraft(null);
+  const selectedIds = multiple ? pendingIds ?? value : value ? [value] : [];
 
   const selectedItem = !multiple && value
     ? items.find((item) => item.id === value) ?? null
@@ -44,10 +57,11 @@ export function SelectInput<Item extends { id: string }>({ accessibilityLabel, i
   const handleItemPress = (id: string) => {
     if (interactionDisabled) return;
     if (multiple) {
-      const next = value.includes(id)
-        ? value.filter((selectedId) => selectedId !== id)
-        : [...value, id];
-      onChange?.(next);
+      const next = selectedIds.includes(id)
+        ? selectedIds.filter((selectedId) => selectedId !== id)
+        : [...selectedIds, id];
+      if (commitOnClose && onChange) setDraft({ base: value, ids: next });
+      else onChange?.(next);
     } else {
       onInteractionEnd();
       onChange?.(id);
@@ -56,11 +70,20 @@ export function SelectInput<Item extends { id: string }>({ accessibilityLabel, i
     }
   };
 
+  function closePicker() {
+    if (multiple && !disabled) {
+      if (pendingIds !== null && !sameSelectedIds(value, pendingIds)) onChange?.(pendingIds);
+      onInteractionEnd();
+    }
+    setDraft(null);
+    setOpen(false);
+    onFocusChange(false);
+  }
+
   function renderOption(item: (typeof items)[number]) {
-    const checked = multiple ? value.includes(item.id) : value === item.id;
     return <OptionRow
       multiple={multiple}
-      selected={checked}
+      selected={multiple ? selectedIds.includes(item.id) : value === item.id}
       disabled={interactionDisabled}
       onPress={() => handleItemPress(item.id)}
       style={itemStyle?.(item)}
@@ -79,8 +102,8 @@ export function SelectInput<Item extends { id: string }>({ accessibilityLabel, i
         onPress={handleTriggerPress}
         className={cn(triggerClassName, "flex-row items-center gap-2")}
       >
-        {loading ? <ActivityIndicator accessibilityLabel={`Loading ${inputLabel ?? "options"}`} /> : multiple && value.length > 0 ? (
-          <Text className="text-base text-text">{value.length} selected</Text>
+        {loading ? <ActivityIndicator accessibilityLabel={`Loading ${inputLabel ?? "options"}`} /> : multiple && selectedIds.length > 0 ? (
+          <Text className="text-base text-text">{selectedIds.length} selected</Text>
         ) : selectedItem ? (
           <View className="flex-1">{renderItem(selectedItem)}</View>
         ) : (
@@ -88,11 +111,7 @@ export function SelectInput<Item extends { id: string }>({ accessibilityLabel, i
         )}
       </Pressable>
 
-      <ModalShell visible={open} onClose={() => {
-        if (multiple && !disabled) onInteractionEnd();
-        setOpen(false);
-        onFocusChange(false);
-      }}>
+      <ModalShell visible={open} onClose={closePicker}>
         {tree
           ? <TreeList
             items={items}
@@ -100,7 +119,7 @@ export function SelectInput<Item extends { id: string }>({ accessibilityLabel, i
             renderItem={renderItem}
             itemStyle={itemStyle}
             mode={multiple ? "multiple" : "single"}
-            selectedIds={multiple ? value : value ? [value] : []}
+            selectedIds={selectedIds}
             disabled={interactionDisabled}
             accessibilityLabel={inputLabel}
             onPress={item => handleItemPress(item.id)}
@@ -109,7 +128,7 @@ export function SelectInput<Item extends { id: string }>({ accessibilityLabel, i
           : <OptionList
               accessibilityLabel={inputLabel}
               data={items}
-              extraData={{ value, disabled, loading }}
+              extraData={{ selectedIds, disabled, loading }}
               keyExtractor={item => item.id}
               ListEmptyComponent={<Text className="text-center text-sm text-muted py-4">No options</Text>}
               renderItem={({ item }) => renderOption(item)}

@@ -37,6 +37,10 @@ export function HistoryList({ entries, deletedPipes: catalog, filters, isLoading
     });
   }, []);
   const showEditHistory = useCallback((id: Id<"events">, title: string) => setSelected({ id, title }), []);
+  function getPipeName(pipeId: Id<"pipes">) {
+    return pipesById?.[pipeId]?.name ?? deletedPipes.find(pipe => pipe.pipeId === pipeId)?.name;
+  }
+
   const list = <FlatList data={rows} keyExtractor={row => row.key} className="flex-1 px-4" contentContainerClassName="pb-4"
     onRefresh={refresh} refreshing={isRefreshing}
     onEndReached={() => { if (hasMore && !isLoading && !error) loadMore(); }} onEndReachedThreshold={0.5}
@@ -65,7 +69,15 @@ export function HistoryList({ entries, deletedPipes: catalog, filters, isLoading
     }} />;
   return <View className="flex-1">
     {list}
-    {selected ? <TransactionCorrectionHistoryModal visible operationId={selected.id} transactionTitle={selected.title} onClose={() => setSelected(null)} /> : null}
+    {selected ? (
+      <TransactionCorrectionHistoryModal
+        visible
+        operationId={selected.id}
+        transactionTitle={selected.title}
+        getPipeName={getPipeName}
+        onClose={() => setSelected(null)}
+      />
+    ) : null}
     {selectedSettlement ? <SettlementDetailsModal event={selectedSettlement} onClose={() => setSelectedSettlement(null)} /> : null}
   </View>;
 }

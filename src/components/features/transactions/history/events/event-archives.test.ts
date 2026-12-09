@@ -42,8 +42,8 @@ describe("monthly event archives", () => {
     };
     const catalog = [deleted("source", ["old-root"]), deleted("donor", ["old-root"])];
     expect(groupMonthlyEventHistory([source, donor], catalog)).toHaveLength(1);
-    expect(groupMonthlyEventHistory([source, donor], catalog, [pipe("donor")])).toMatchObject([{ kind: "archive", pipeId: pipe("donor"), loadedSummary: { count: 1, spent: 0 }, rows: [{ kind: "settlement", event: { type: "settlement_coverage" } }] },]);
-    expect(groupMonthlyEventHistory([source, donor], catalog, [pipe("old-root")])).toMatchObject([{ kind: "archive", pipeId: pipe("source"), loadedSummary: { count: 1, spent: 0 } },]);
+    expect(groupMonthlyEventHistory([source, donor], catalog, [pipe("donor")])).toMatchObject([{ kind: "archive", pipeId: pipe("donor"), expansion: { summary: { count: 1, spent: 0 }, rows: [{ kind: "settlement", event: { type: "settlement_coverage" } }] } },]);
+    expect(groupMonthlyEventHistory([source, donor], catalog, [pipe("old-root")])).toMatchObject([{ kind: "archive", pipeId: pipe("source"), expansion: { summary: { count: 1, spent: 0 } } },]);
   });
   it("groups by deleted pipe and UTC month, keeping title groups inside each archive", () => {
     const rows = groupMonthlyEventHistory([
@@ -53,9 +53,9 @@ describe("monthly event archives", () => {
       expense("july", "child", Date.UTC(2026, 6, 1)),
     ], [deleted("child"), deleted("other")]);
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toMatchObject({ kind: "archive", pipeId: pipe("child"), month: "2026-07", loadedSummary: { count: 1, spent: 100 } });
+    expect(rows[0]).toMatchObject({ kind: "archive", pipeId: pipe("child"), month: "2026-07", expansion: { summary: { count: 1, spent: 100 } } });
     const juneArchive = rows.find(row => row.kind === "archive" && row.pipeId === pipe("child") && row.month === "2026-06");
-    expect(juneArchive).toMatchObject({ rows: [expect.objectContaining({ kind: "group", count: 2 })], loadedSummary: { count: 2, spent: 200 } });
+    expect(juneArchive).toMatchObject({ expansion: { rows: [expect.objectContaining({ kind: "group", count: 2 })], summary: { count: 2, spent: 200 } } });
     expect(new Set(rows.map(row => row.id)).size).toBe(3);
   });
 
@@ -64,10 +64,10 @@ describe("monthly event archives", () => {
     const payer: HistoryEntry = { ...expense("payment", "payer", june, 100), operationId: source.operationId, targetPipeId: pipe("source") };
     const oneDeleted = groupMonthlyEventHistory([source, payer], [deleted("source")]);
     expect(oneDeleted.map(row => row.kind).sort()).toEqual(["archive", "operation"]);
-    expect(oneDeleted.find(row => row.kind === "archive")).toMatchObject({ loadedSummary: { count: 1, spent: 100 } });
+    expect(oneDeleted.find(row => row.kind === "archive")).toMatchObject({ expansion: { summary: { count: 1, spent: 100 } } });
     const bothDeleted = groupMonthlyEventHistory([source, payer], [deleted("source"), deleted("payer")]);
     expect(bothDeleted).toHaveLength(2);
-    for (const row of bothDeleted) expect(row).toMatchObject({ kind: "archive", loadedSummary: { count: 1, spent: 100 } });
+    for (const row of bothDeleted) expect(row).toMatchObject({ kind: "archive", expansion: { summary: { count: 1, spent: 100 } } });
   });
 
   it("matches preserved deleted-descendant ancestry without inventing monetary involvement", () => {
@@ -85,7 +85,7 @@ describe("monthly event archives", () => {
     const creation: HistoryEntry = { ...snapshot, id: event("created"), operationId: event("created"), type: "pipe_creation", occurredAt: Date.UTC(2026, 4, 1) };
     const rows = groupMonthlyEventHistory([creation, snapshot], [snapshot]);
     expect(rows).toHaveLength(2);
-    for (const row of rows) expect(row).toMatchObject({ kind: "archive", loadedSummary: { count: 0, spent: 0, oldestDate: null, latestDate: null }, rows: [expect.objectContaining({ kind: "lifecycle" })] });
+    for (const row of rows) expect(row).toMatchObject({ kind: "archive", expansion: undefined });
     expect(rows.map(row => row.kind === "archive" ? row.month : "")).toEqual(["2026-06", "2026-05"]);
   });
 
@@ -100,7 +100,7 @@ describe("monthly event archives", () => {
     ];
     const rows = groupMonthlyEventHistory([...entries, entries[0]], [deleted("payer")]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ loadedSummary: { count: 6, spent: 130, oldestDate: june, latestDate: june } });
+    expect(rows[0]).toMatchObject({ expansion: { summary: { count: 6, spent: 130, oldestDate: june, latestDate: june } } });
   });
 
   it("keeps financial history without a recoverable deletion snapshot readable and does not inject catalog entries", () => {
@@ -117,7 +117,7 @@ describe("monthly event archives", () => {
     const next = groupMonthlyEventHistory([source, mirror, expense("new", "source")], [snapshot], [pipe("source")]);
     expect(next).toHaveLength(1);
     expect(next[0].id).toBe(first[0].id);
-    expect(next[0]).toMatchObject({ kind: "archive", loadedSummary: { count: 2, spent: 100 } });
+    expect(next[0]).toMatchObject({ kind: "archive", expansion: { summary: { count: 2, spent: 100 } } });
   });
 
   it("groups only the Latest window and grows the archive only when main History loads more entries", () => {
@@ -126,15 +126,15 @@ describe("monthly event archives", () => {
     const latestWindow = history.slice(0, 30);
     const latest = groupMonthlyEventHistory(latestWindow, catalog);
     expect(latest).toHaveLength(1);
-    expect(latest[0]).toMatchObject({ entries: latestWindow, loadedSummary: { count: 30, spent: 3000 } });
-    if (latest[0].kind !== "archive") throw new Error("Expected archive");
-    const nested = latest[0].rows[0];
+    expect(latest[0]).toMatchObject({ entries: latestWindow, expansion: { summary: { count: 30, spent: 3000 } } });
+    if (latest[0].kind !== "archive" || !latest[0].expansion) throw new Error("Expected archive");
+    const nested = latest[0].expansion.rows[0];
     if (nested.kind !== "group") throw new Error("Expected title group");
     expect(nested.operations.map(operation => operation.id)).toEqual(latestWindow.map(entry => entry.operationId));
 
     const moreHistory = groupMonthlyEventHistory(history.slice(0, 35), catalog);
     expect(moreHistory[0].id).toBe(latest[0].id);
-    expect(moreHistory[0]).toMatchObject({ loadedSummary: { count: 35, spent: 3500 } });
-    expect(latest[0].loadedSummary.count).toBe(30);
+    expect(moreHistory[0]).toMatchObject({ expansion: { summary: { count: 35, spent: 3500 } } });
+    expect(latest[0].expansion.summary.count).toBe(30);
   });
 });

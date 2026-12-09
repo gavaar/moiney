@@ -24,20 +24,19 @@ const event: Extract<HistoryEntry, { type: "pipe_creation" }> = {
 
 describe("pipe history rows", () => {
   it("preserves the parent, date, and deleted status in an archived creation's accessible name", () => {
-    render(<PipeHistoryRow event={event} archived expanded={false} onPress={() => {}} />);
+    render(<PipeHistoryRow event={event} archived />);
     expect(screen.getByLabelText("Madrid, pipe created, parent Travel, Sep 1, 2026, pipe now deleted")).toBeTruthy();
   });
 
   it("identifies a retained creation as creation even after its pipe was deleted", () => {
-    render(<PipeHistoryRow event={event} archived expanded={false} onPress={() => {}} />);
+    render(<PipeHistoryRow event={event} archived />);
     expect(screen.getByLabelText(/Madrid, pipe created/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open Madrid" })).toBeNull();
-    expect(screen.getByText("Deleted")).toBeTruthy();
+    expect(screen.getByText("Created")).toBeTruthy();
   });
 
   it("explains an archived creation from its marker without opening the deleted pipe", async () => {
-    const onPress = vi.fn();
-    render(<PipeHistoryRow event={event} archived expanded={false} onPress={onPress} />);
+    render(<PipeHistoryRow event={event} archived />);
     const marker = screen.getByRole("button", { name: "Event type: Created pipe", expanded: false });
     const details = screen.getByLabelText(/Madrid, pipe created/);
     expect(details.contains(marker)).toBe(false);
@@ -46,7 +45,6 @@ describe("pipe history rows", () => {
     await userEvent.click(marker);
     expect(marker.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("Created pipe")).toBeTruthy();
-    expect(onPress).not.toHaveBeenCalled();
     await userEvent.click(screen.getByText("Created pipe"));
     expect(screen.getByText("Created pipe")).toBeTruthy();
     await userEvent.click(screen.getByTestId("popover-backdrop"));
@@ -56,8 +54,8 @@ describe("pipe history rows", () => {
 
   it("focuses the marker, archive details, and trailing counter in order and toggles with either row control", async () => {
     const onPress = vi.fn();
-    render(<PipeHistoryRow event={{ ...event, type: "pipe_deletion" }} expanded={false} onPress={onPress}
-      summary={{ count: 2, spent: 100, oldestDate: 1000, latestDate: 2000 }} />);
+    render(<PipeHistoryRow event={{ ...event, type: "pipe_deletion" }}
+      expansion={{ expanded: false, onToggle: onPress, summary: { count: 2, spent: 100, oldestDate: 1000, latestDate: 2000 } }} />);
     await userEvent.tab();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Event type: Deleted pipe" }));
     await userEvent.tab();
@@ -71,8 +69,8 @@ describe("pipe history rows", () => {
 
   it("explains the deletion marker without expanding its archive", async () => {
     const onPress = vi.fn();
-    render(<PipeHistoryRow event={{ ...event, type: "pipe_deletion" }} expanded={false} onPress={onPress}
-      summary={{ count: 2, spent: 100, oldestDate: 1000, latestDate: 2000 }} />);
+    render(<PipeHistoryRow event={{ ...event, type: "pipe_deletion" }}
+      expansion={{ expanded: false, onToggle: onPress, summary: { count: 2, spent: 100, oldestDate: 1000, latestDate: 2000 } }} />);
     await userEvent.click(screen.getByRole("button", { name: "Event type: Deleted pipe" }));
     expect(screen.getByText("Deleted pipe")).toBeTruthy();
     expect(onPress).not.toHaveBeenCalled();
@@ -81,12 +79,10 @@ describe("pipe history rows", () => {
   });
 
   it("opens the live creation marker with the keyboard and dismisses with Escape without navigating", async () => {
-    const onPress = vi.fn();
-    render(<PipeHistoryRow event={event} expanded={false} onPress={onPress} />);
+    render(<PipeHistoryRow event={event} />);
     await userEvent.tab();
     await userEvent.keyboard("{Enter}");
     expect(screen.getByText("Created pipe")).toBeTruthy();
-    expect(onPress).not.toHaveBeenCalled();
     // RN Web enables Escape after the opening CSS animation, which jsdom does not run.
     const modal = screen.getByTestId("popover-backdrop").closest('[aria-modal="true"]')!;
     let node = modal.parentElement;
@@ -98,14 +94,11 @@ describe("pipe history rows", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByText("Created pipe")).toBeNull();
     expect(screen.getByRole("button", { name: "Event type: Created pipe", expanded: false })).toBeTruthy();
-    expect(onPress).not.toHaveBeenCalled();
   });
 
   it("keeps live creation details informational with their parent and creation date", async () => {
-    const onPress = vi.fn();
-    render(<PipeHistoryRow event={event} onPress={onPress} expanded={false} />);
+    render(<PipeHistoryRow event={event} />);
     await userEvent.click(screen.getByText("Madrid"));
-    expect(onPress).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Open Madrid" })).toBeNull();
     expect(screen.getByLabelText("Madrid, pipe created, parent Travel, Sep 1, 2026")).toBeTruthy();
     expect(screen.getByText("Travel ›")).toBeTruthy();
@@ -114,8 +107,8 @@ describe("pipe history rows", () => {
   });
   it("uses xN and Spent for deleted archives and exposes expansion accessibly", async () => {
     const onPress = vi.fn();
-    render(<PipeHistoryRow event={{ ...event, type: "pipe_deletion" }} expanded={false} onPress={onPress}
-      summary={{ count: 24, spent: 12000, oldestDate: 1000, latestDate: 2000 }} />);
+    render(<PipeHistoryRow event={{ ...event, type: "pipe_deletion" }}
+      expansion={{ expanded: false, onToggle: onPress, summary: { count: 24, spent: 12000, oldestDate: 1000, latestDate: 2000 } }} />);
     expect(screen.getByText("x24")).toBeTruthy();
     expect(screen.getByText("Spent: 120.00")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Madrid archived history", expanded: false })).toBeTruthy();
@@ -123,16 +116,14 @@ describe("pipe history rows", () => {
     expect(onPress).toHaveBeenCalledOnce();
   });
   it("shows loaded-member counts and amounts immediately without completeness gating", () => {
-    render(<PipeHistoryRow event={{ ...event, type: "pipe_deletion" }} expanded={false} onPress={() => {}}
-      summary={{ count: 3, spent: 100, oldestDate: 1000, latestDate: 2000 }} />);
+    render(<PipeHistoryRow event={{ ...event, type: "pipe_deletion" }}
+      expansion={{ expanded: false, onToggle: () => {}, summary: { count: 3, spent: 100, oldestDate: 1000, latestDate: 2000 } }} />);
     expect(screen.getByText("x3")).toBeTruthy();
     expect(screen.getByText("Spent: 1.00")).toBeTruthy();
     expect(screen.queryByText("Loading totals…")).toBeNull();
   });
   it("keeps an empty archive as a dated deletion record without an expandable control", () => {
-    const onPress = vi.fn();
-    render(<PipeHistoryRow event={{ ...event, type: "pipe_deletion", occurredAt: Date.UTC(2026, 8, 22) }} expanded={false} onPress={onPress}
-      summary={{ count: 0, spent: 0, oldestDate: null, latestDate: null }} />);
+    render(<PipeHistoryRow event={{ ...event, type: "pipe_deletion", occurredAt: Date.UTC(2026, 8, 22) }} archived />);
     expect(screen.getByText("Deleted")).toBeTruthy();
     expect(screen.getByText("Sep 22, 2026")).toBeTruthy();
     expect(screen.queryByText("Sep 1, 2026")).toBeNull();

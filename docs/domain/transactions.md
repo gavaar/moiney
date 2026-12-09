@@ -74,8 +74,9 @@ An edit updates the current snapshot and records one linked correction document
 with previous and current title, value, and date. Normal lists show only the
 current snapshot and expose an `Edited` history control. Correction history is
 paginated, authorized through the complete canonical event operation, and displayed in a
-read-only modal. Corrections are not ordinary transaction rows and do not affect
-grouping.
+read-only modal. The modal shows payer additions, replacements, and removals from
+the recorded structure, using live pipe names or retained deletion names when
+available. Corrections are not ordinary transaction rows and do not affect grouping.
 
 New corrections record only the exact canonical `operationId` atomically with
 the edited snapshot. Correction history, `Edited` metadata, and bounded cleanup

@@ -25,8 +25,15 @@ const monthFormatter = new Intl.DateTimeFormat("en-US", { month: "long", year: "
 
 export const HistoryRow = memo(function HistoryRow({ item, expanded, pipesById, childrenByParent, deletedPipeIcons, onToggle, onShowEditHistory, onShowSettlement }: Props) {
   if (item.kind === "month") return <Text className="text-sm text-muted mt-3 mb-1">{monthFormatter.format(new Date(`${item.month}-01T00:00:00Z`))}</Text>;
-  if (item.kind === "archive") return <PipeHistoryRow event={item.archive.event} expanded={expanded}
-    summary={item.archive.loadedSummary} date={item.archive.latestDate} onPress={() => onToggle(item.key)} />;
+  if (item.kind === "archive") {
+    const { event, latestDate, expansion } = item.archive;
+    return <PipeHistoryRow
+      event={event}
+      date={latestDate}
+      archived
+      expansion={expansion && { summary: expansion.summary, expanded, onToggle: () => onToggle(item.key) }}
+    />;
+  }
   const row = item.row;
   if (row.kind === "settlement") {
     const pipe = pipesById?.[row.event.pipeId];
@@ -40,7 +47,7 @@ export const HistoryRow = memo(function HistoryRow({ item, expanded, pipesById, 
     const pipeKind = pipe ? pipe.parentId ? pipe.rule ?? "none" : pipe.sourceType ?? "feed" : undefined;
     const pipeColor = pipe?.parentId && (childrenByParent.get(pipe.id)?.length ?? 0) > 0
       ? colors.muted : pipeKind ? PIPE_KINDS[pipeKind].color : undefined;
-    return <PipeHistoryRow event={event} expanded={false} pipeColor={pipeColor} archived={deletedPipeIcons.has(event.pipeId)} />;
+    return <PipeHistoryRow event={event} pipeColor={pipeColor} archived={deletedPipeIcons.has(event.pipeId)} />;
   }
   return row.kind === "group"
     ? <StackedTransactionItem group={{ ...row, snapshotIcon: deletedPipeIcons.get(row.visiblePipeIds[0]) }}

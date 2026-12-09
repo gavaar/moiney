@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render as renderComponent, screen, waitFor, within } from "@testing-library/react";
-import type { ComponentPropsWithRef, ReactNode } from "react";
-import { Keyboard, type KeyboardEvent, type LayoutChangeEvent, type ScrollViewProps } from "react-native";
+import { useState, type ComponentProps, type ComponentPropsWithRef, type ReactNode } from "react";
+import { Keyboard, TextInput, type KeyboardEvent, type LayoutChangeEvent, type ScrollViewProps } from "react-native";
+import { ModalShell } from "@ui/Modal";
 import { ConfirmModalProvider } from "@ui/ConfirmModal";
 import userEvent from "@testing-library/user-event";
 import { InnerPipesScreen } from "./InnerPipesScreen";
@@ -11,11 +12,14 @@ function render(element: ReactNode) {
 }
 vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => true }));
 
+const platform = vi.hoisted(() => ({ os: "web" as "web" | "android" }));
 const overlayLayout = vi.hoisted(() => ({ onLayout: undefined as ((event: LayoutChangeEvent) => void) | undefined }));
 vi.mock("react-native", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-native")>();
   return {
     ...actual,
+    Platform: { ...actual.Platform, get OS() { return platform.os; } },
+    Modal: (props: ComponentProps<typeof actual.Modal>) => <actual.Modal {...props} animationType="none" />,
     View: (props: ComponentPropsWithRef<typeof actual.View>) => {
       if (props.testID === "collapsible-select-overlay") {
         overlayLayout.onLayout = props.onLayout;
@@ -36,7 +40,11 @@ vi.mock("react-native", async (importOriginal) => {
   };
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  platform.os = "web";
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const mockAddPipe = vi.fn();
 const mockConvexQuery = vi.fn();
@@ -96,13 +104,20 @@ vi.mock("@ui/Alert", () => ({
 }));
 
 vi.mock("@features/components/AmountForm", () => ({
-  AmountForm: () => <div data-testid="spent-form" />,
+  AmountForm: () => <div data-testid="spent-form"><TextInput accessibilityLabel="New expense title" /></div>,
 }));
 
 vi.mock("@features/transactions/history/MixedHistoryFeed/MixedHistoryFeed", () => ({
-  MixedHistoryFeed: ({ filters, recent, enabled }: { filters: { pipeIds: string[] }; recent: boolean; enabled: boolean }) => (
-    <button disabled={!enabled}>{recent ? "Recent history" : "Full history"} for {filters.pipeIds.join(", ")}</button>
-  ),
+  MixedHistoryFeed: ({ filters, recent, enabled }: { filters: { pipeIds: string[] }; recent: boolean; enabled: boolean }) => {
+    const [repeating, setRepeating] = useState(false);
+    return <>
+      <button disabled={!enabled}>{recent ? "Recent history" : "Full history"} for {filters.pipeIds.join(", ")}</button>
+      <button disabled={!enabled} onClick={() => setRepeating(true)}>Repeat lunch</button>
+      <ModalShell visible={repeating} onClose={() => setRepeating(false)}>
+        <TextInput accessibilityLabel="Repeat expense title" />
+      </ModalShell>
+    </>;
+  },
 }));
 
 const mockUsePipeSelection = vi.fn();
@@ -131,6 +146,15 @@ const baseMock = {
 
 const childPipe1 = { id: "child-1", name: "Rent", icon: "home-outline", capacity: 100000, fed: 80000, spent: 60000 };
 const childPipe2 = { id: "child-2", name: "Food", icon: "restaurant-outline", capacity: 50000, fed: 40000, spent: 30000 };
+
+function trackNativeKeyboard() {
+  const addListener = vi.spyOn(Keyboard, "addListener");
+  const frame = { width: 400, height: 300, screenX: 0, screenY: 500 };
+  const event: KeyboardEvent = { startCoordinates: frame, endCoordinates: frame, duration: 0, easing: "keyboard" };
+  return (type: "keyboardDidShow" | "keyboardDidHide") => {
+    act(() => addListener.mock.calls.filter(([name]) => name === type).forEach(([, listener]) => listener(event)));
+  };
+}
 
 describe("InnerPipesScreen", () => {
   beforeEach(() => {
@@ -207,71 +231,67 @@ describe("InnerPipesScreen", () => {
     expect(screen.queryByRole("tabpanel")).toBeNull();
   });
 
-  it("temporarily collapses the expense form panel while the native keyboard is visible", async () => {
+  it.each(["Stats", "Latest"])("keeps %s open while the native keyboard is visible", async tab => {
+    platform.os = "android";
     const user = userEvent.setup();
-    const addListener = vi.spyOn(Keyboard, "addListener");
-    const dismiss = vi.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
-    const frame = { width: 400, height: 300, screenX: 0, screenY: 500 };
-    const event: KeyboardEvent = { startCoordinates: frame, endCoordinates: frame, duration: 0, easing: "keyboard" };
+    const emit = trackNativeKeyboard();
     mockUsePipeSelection.mockReturnValue({
       ...baseMock, selectedPipePath: [childPipe1.id], selectedPipe: childPipe1, allPipes: [childPipe1],
     });
     render(<InnerPipesScreen />);
-    const emit = (type: "keyboardDidShow" | "keyboardDidHide") => {
-      act(() => addListener.mock.calls.filter(([name]) => name === type).forEach(([, listener]) => listener(event)));
-    };
-
-    await user.click(screen.getByRole("tab", { name: "Latest" }));
-    const history = screen.getByRole("button", { name: "Recent history for child-1" });
+    await user.click(screen.getByRole("tab", { name: tab }));
+    await user.click(screen.getByRole("textbox", { name: "New expense title" }));
 
     emit("keyboardDidShow");
-    expect(screen.queryByRole("tabpanel")).toBeNull();
-    expect(history.hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("tab", { name: "Latest", selected: true })).toBeDefined();
-    emit("keyboardDidHide");
-    expect(screen.getByRole("tabpanel", { name: "Latest" })).toBeDefined();
-
+    expect(screen.getByRole("tabpanel", { name: tab })).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Collapse Pipe details" }));
-    emit("keyboardDidShow");
-    emit("keyboardDidHide");
     expect(screen.queryByRole("tabpanel")).toBeNull();
 
-    emit("keyboardDidShow");
-    await user.click(screen.getByRole("tab", { name: "Stats" }));
-    expect(dismiss).toHaveBeenCalledOnce();
     emit("keyboardDidHide");
-    expect(screen.getByRole("tabpanel", { name: "Stats" })).toBeDefined();
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+  });
 
-    emit("keyboardDidShow");
-    await user.click(screen.getByRole("button", { name: "Expand Pipe details" }));
-    expect(dismiss).toHaveBeenCalledTimes(2);
-    emit("keyboardDidHide");
+  it("keeps Stats open when a mobile browser keyboard reduces the visual viewport", () => {
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, scale: 1 });
+    vi.stubGlobal("visualViewport", viewport);
+    mockUsePipeSelection.mockReturnValue({
+      ...baseMock, selectedPipePath: [childPipe1.id], selectedPipe: childPipe1, allPipes: [childPipe1],
+    });
+    render(<InnerPipesScreen />);
+    act(() => screen.getByRole("textbox", { name: "New expense title" }).focus());
+
+    viewport.height -= 250;
+    act(() => viewport.dispatchEvent(new Event("resize")));
+
     expect(screen.getByRole("tabpanel", { name: "Stats" })).toBeDefined();
   });
 
-  it("collapses the expense form panel when a mobile browser keyboard reduces the visual viewport", () => {
+  it.each(["web", "android"] as const)("keeps Latest expanded and the repeat input focused when its keyboard opens on %s", async os => {
+    platform.os = os;
+    const user = userEvent.setup();
     const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, scale: 1 });
     vi.stubGlobal("visualViewport", viewport);
-    try {
-      mockUsePipeSelection.mockReturnValue({
-        ...baseMock, selectedPipePath: [childPipe1.id], selectedPipe: childPipe1, allPipes: [childPipe1],
-      });
-      render(<InnerPipesScreen />);
-      const resize = (height: number, scale = 1) => {
-        viewport.height = height;
-        viewport.scale = scale;
-        act(() => viewport.dispatchEvent(new Event("resize")));
-      };
+    const emit = trackNativeKeyboard();
+    mockUsePipeSelection.mockReturnValue({
+      ...baseMock, selectedPipePath: [childPipe1.id], selectedPipe: childPipe1, allPipes: [childPipe1],
+    });
+    render(<InnerPipesScreen />);
+    await user.click(screen.getByRole("tab", { name: "Latest" }));
+    await user.click(screen.getByRole("button", { name: "Repeat lunch" }));
+    const repeat = screen.getByRole("textbox", { name: "Repeat expense title" });
+    await user.click(repeat);
 
-      resize(window.innerHeight - 250, 1.5);
-      expect(screen.getByRole("tabpanel", { name: "Stats" })).toBeDefined();
-      resize(window.innerHeight - 250);
-      expect(screen.queryByRole("tabpanel")).toBeNull();
-      resize(window.innerHeight);
-      expect(screen.getByRole("tabpanel", { name: "Stats" })).toBeDefined();
-    } finally {
-      vi.unstubAllGlobals();
+    if (os === "android") {
+      emit("keyboardDidShow");
+    } else {
+      viewport.height -= 250;
+      act(() => viewport.dispatchEvent(new Event("resize")));
     }
+
+    expect(screen.queryByRole("tabpanel", { name: "Latest" })).toBeTruthy();
+    expect(document.activeElement).toBe(repeat);
+    await user.keyboard("today");
+    expect(screen.getByDisplayValue("today")).toBe(repeat);
   });
 
   it("uses the shared monthly report for the daily card without changing settlement statistics", () => {
