@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
-import { Keyboard, ScrollView, Text, View } from "react-native";
-import { useIsFocused } from "expo-router/react-navigation";
+import { ScrollView, Text, View } from "react-native";
 import { usePipeSelection } from "@features/pipes/context/PipeSelectionContext";
 import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import type { PipeModel } from "@features/pipes/data/pipes";
@@ -18,7 +17,6 @@ import { StatisticsRow } from "./components/StatisticsRow";
 import { AddChildPipeButton } from "./components/AddChildPipeButton";
 import { useRuleClock } from "@features/pipes/rules/use-rule-clock";
 import { useMonthlyPipeSpending } from "@features/statistics/useMonthlyPipeSpending";
-import { useExpenseKeyboard } from "./use-expense-keyboard";
 
 type DetailsTab = "stats" | "latest";
 const initialDetails: { value: DetailsTab; expanded: boolean } = { value: "stats", expanded: true };
@@ -47,9 +45,6 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
   const coverageProvided = selectedId ? prepareContingencyPreview(allPipes ?? []).forDonor(selectedId) : undefined;
   const children = childrenByParent.get(selectedId) ?? [];
   const expensePipe = !isDeleting && children.length === 0 ? selectedPipe : null;
-  const focused = useIsFocused();
-  const keyboardVisible = useExpenseKeyboard(focused && Boolean(expensePipe));
-  const expanded = details.expanded && !keyboardVisible;
   const ruleNow = useRuleClock(Boolean(selectedPipe));
   const monthlySpent = useMonthlyPipeSpending(selectedId ?? null, ruleNow);
   const expected = selectedPipe
@@ -64,11 +59,6 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
     (id: PipeModel["id"]) => selectPipe([...selectedPipePath, id]),
     [selectedPipePath, selectPipe],
   );
-
-  function changeDetails(value: DetailsTab, nextExpanded: boolean) {
-    if (keyboardVisible && nextExpanded) Keyboard.dismiss();
-    setDetails({ value, expanded: nextExpanded });
-  }
 
   return (
     <View className="flex-1">
@@ -104,11 +94,11 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
       <ContentTabs
         accessibilityLabel="Pipe details"
         value={details.value}
-        expanded={expanded}
-        onChange={changeDetails}
+        expanded={details.expanded}
+        onChange={(value, expanded) => setDetails({ value, expanded })}
         style={[
           { marginTop: 12, flexGrow: 0 },
-          expanded && { minHeight: "30%", maxHeight: "40%", flexGrow: 1 },
+          details.expanded && { minHeight: "30%", maxHeight: "40%", flexGrow: 1 },
         ]}
         options={[
           {
