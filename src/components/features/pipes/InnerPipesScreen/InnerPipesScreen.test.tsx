@@ -10,7 +10,8 @@ import { InnerPipesScreen } from "./InnerPipesScreen";
 function render(element: ReactNode) {
   return renderComponent(element, { wrapper: ConfirmModalProvider });
 }
-vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => true }));
+let focused = true;
+vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => focused }));
 
 const platform = vi.hoisted(() => ({ os: "web" as "web" | "android" }));
 const overlayLayout = vi.hoisted(() => ({ onLayout: undefined as ((event: LayoutChangeEvent) => void) | undefined }));
@@ -41,6 +42,7 @@ vi.mock("react-native", async (importOriginal) => {
 });
 
 afterEach(() => {
+  focused = true;
   platform.os = "web";
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -103,8 +105,16 @@ vi.mock("@ui/Alert", () => ({
   useAlert: () => mockShowAlert,
 }));
 
+const mockSaveTransaction = vi.fn<() => Promise<void>>();
 vi.mock("@features/components/AmountForm", () => ({
-  AmountForm: () => <div data-testid="spent-form"><TextInput accessibilityLabel="New expense title" /></div>,
+  AmountForm: ({ onSuccess }: { onSuccess?: () => void }) => (
+    <div data-testid="spent-form">
+      <TextInput accessibilityLabel="New expense title" />
+      <button onClick={async () => { await mockSaveTransaction(); onSuccess?.(); }}>
+        Save transaction
+      </button>
+    </div>
+  ),
 }));
 
 vi.mock("@features/transactions/history/MixedHistoryFeed/MixedHistoryFeed", () => ({
@@ -229,6 +239,54 @@ describe("InnerPipesScreen", () => {
     await user.click(screen.getByRole("button", { name: "Collapse Pipe details" }));
     rerender(<InnerPipesScreen />);
     expect(screen.queryByRole("tabpanel")).toBeNull();
+  });
+
+  it("selects and expands Latest when the inline transaction saves", async () => {
+    const user = userEvent.setup();
+    const save = Promise.withResolvers<void>();
+    mockSaveTransaction.mockReturnValueOnce(save.promise);
+    mockUsePipeSelection.mockReturnValue({
+      ...baseMock, selectedPipePath: [childPipe1.id], selectedPipe: childPipe1, allPipes: [childPipe1],
+    });
+    render(<InnerPipesScreen />);
+
+    await user.click(screen.getByRole("button", { name: "Collapse Pipe details" }));
+    await user.click(screen.getByRole("button", { name: "Save transaction" }));
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+
+    await act(async () => save.resolve());
+
+    expect(screen.getByRole("tab", { name: "Latest", selected: true })).toBeDefined();
+    expect(within(screen.getByRole("tabpanel", { name: "Latest" })).getByRole("button", {
+      name: "Recent history for child-1",
+    }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it.each(["another pipe", "another screen"])("keeps Stats if the user goes to %s before the save finishes", async destination => {
+    const user = userEvent.setup();
+    const save = Promise.withResolvers<void>();
+    mockSaveTransaction.mockReturnValueOnce(save.promise);
+    const allPipes = [childPipe1, childPipe2];
+    mockUsePipeSelection.mockReturnValue({
+      ...baseMock, selectedPipePath: [childPipe1.id], selectedPipe: childPipe1, allPipes,
+    });
+    const { rerender } = render(<InnerPipesScreen />);
+    await user.click(screen.getByRole("button", { name: "Save transaction" }));
+
+    if (destination === "another pipe") {
+      mockUsePipeSelection.mockReturnValue({
+        ...baseMock, selectedPipePath: [childPipe2.id], selectedPipe: childPipe2, allPipes,
+      });
+    } else {
+      focused = false;
+    }
+    rerender(<InnerPipesScreen />);
+    await act(async () => save.resolve());
+    focused = true;
+    rerender(<InnerPipesScreen />);
+
+    expect(screen.getByRole("tab", { name: "Stats", selected: true })).toBeDefined();
+    expect(screen.getByRole("tabpanel", { name: "Stats" })).toBeDefined();
   });
 
   it.each(["Stats", "Latest"])("keeps %s open while the native keyboard is visible", async tab => {

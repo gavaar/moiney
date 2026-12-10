@@ -1,5 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { useIsFocused } from "expo-router/react-navigation";
 import { usePipeSelection } from "@features/pipes/context/PipeSelectionContext";
 import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import type { PipeModel } from "@features/pipes/data/pipes";
@@ -45,6 +46,13 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
   const coverageProvided = selectedId ? prepareContingencyPreview(allPipes ?? []).forDonor(selectedId) : undefined;
   const children = childrenByParent.get(selectedId) ?? [];
   const expensePipe = !isDeleting && children.length === 0 ? selectedPipe : null;
+  const focused = useIsFocused();
+  const expensePipeId = expensePipe?.id ?? null;
+  const activeExpensePipeId = useRef<PipeModel["id"] | null>(null);
+  useLayoutEffect(() => {
+    activeExpensePipeId.current = focused ? expensePipeId : null;
+    return () => { activeExpensePipeId.current = null; };
+  }, [expensePipeId, focused]);
   const ruleNow = useRuleClock(Boolean(selectedPipe));
   const monthlySpent = useMonthlyPipeSpending(selectedId ?? null, ruleNow);
   const expected = selectedPipe
@@ -78,7 +86,15 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
           </View>
         ) : expensePipe ? (
           <View style={{ flex: 1 }}>
-            <AmountForm pipeId={expensePipe.id} variant="spend" />
+            <AmountForm
+              pipeId={expensePipe.id}
+              variant="spend"
+              onSuccess={() => {
+                if (activeExpensePipeId.current === expensePipe.id) {
+                  setDetails({ value: "latest", expanded: true });
+                }
+              }}
+            />
           </View>
         ) : null}
         {children.length > 0 ? (
