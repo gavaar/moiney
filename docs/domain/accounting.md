@@ -45,20 +45,26 @@ Adding a child clears the owner's rule and all its options, including scheduled
 deletion. The creation wizard explains that rules must be added to children.
 Roots obey the [D020 invariant](#d020-childless-root-settlement).
 
-`instant_settlement` and `spend_overflow` accept the same optional
-`capUpdateValue` as cron rules. Without it, execution consolidates
-`fed = fed + (pendingFedAdjustment ?? 0) - spent`, clears `spent` and any pending
-adjustment, and leaves `capacity` unchanged.
+After [contingency coverage](#d023-settlement-time-contingency-coverage),
+settlement computes the pipe's own signed balance as
+`fed + (pendingFedAdjustment ?? 0) - spent`. Descendant totals are excluded.
+Settlement clears `spent` and any stored pending adjustment.
 
-With `capUpdateValue`, settlement rules, including cron, apply:
+- A manual, scheduled, or spending-limit reset with nonnegative capacity adds
+  the balance to the immediate parent's `fed` and clears the child's `fed`.
+  Surpluses increase parent funding and deficits decrease it. Parent spending
+  stays unchanged.
+- Roots, instant settlements, and pipes with negative capacity keep the balance
+  as their own `fed`. A self-destructing pipe also retains it until deletion
+  transfers the balance.
+- An explicit `capUpdateValue`, including zero, keeps the balance on the pipe
+  and sets `capacity = capacity - spent + capUpdateValue`. Otherwise capacity
+  stays unchanged.
 
-- `leftoverFed = fed + (pendingFedAdjustment ?? 0) - spent`
-- `capacity = capacity - spent + capUpdateValue`
-- `fed = leftoverFed`
-- `spent = 0`
-- `pendingFedAdjustment = 0` when the field exists
+Normal redistribution follows settlement and can immediately fund the same
+child or a sibling. Scheduled resets return balances before redistribution, so
+a donor can only cover later groups with funds it still holds.
 
-Stored `spent` accumulates positively for spending; the formula uses that sign.
 `instant_settlement` triggers whenever transaction creation or a value edit
 changes logical `spent`, in either direction. `spend_overflow` triggers when
 positive spending leaves `spent >= capacity`; refunds do not trigger it. Feeds

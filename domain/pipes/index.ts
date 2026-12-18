@@ -1,6 +1,6 @@
 export {
   buildChildrenMap,
-  calculatePipeRulePatch,
+  calculatePipeSettlement,
   calculatePipeAllocations,
   computePipeDerivedValues,
   computePipeTree,
@@ -11,5 +11,9 @@ export {
 export type { PipeRulePatch, PipeRuleState } from "./pipes";
 export { prepareContingencyEligibility } from "./contingencyEligibility";
 export type { ContingencyTopologyNode } from "./contingencyEligibility";
-export { calculateContingencyCoverage, allocateContingencyCoverage } from "./contingencyCoverage";
+export {
+  allocateContingencyCoverage,
+  applyAllocatedCoverage,
+  calculateContingencyCoverage,
+} from "./contingencyCoverage";
 export type { ContingencyClaim } from "./contingencyCoverage";

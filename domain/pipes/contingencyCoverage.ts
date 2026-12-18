@@ -1,3 +1,4 @@
+import { assertAmountLimit } from "../money";
 import type { PipeRule } from "./rules";
 
 type CoverageSource = { capacity: number; spent: number; rule?: PipeRule };
@@ -19,6 +20,17 @@ function availableFunding(donor: CoverageDonor): number {
 
 export function calculateContingencyCoverage(source: CoverageSource, donor: CoverageDonor): number {
   return Math.min(demand(source), availableFunding(donor));
+}
+
+/** An allocated share can exceed the transaction limit. Both resulting spending balances must fit. */
+export function applyAllocatedCoverage(
+  source: { spent: number },
+  donor: { spent: number },
+  amountCents: number,
+) {
+  const donorSpent = assertAmountLimit(donor.spent + amountCents);
+  const sourceSpent = assertAmountLimit(source.spent - amountCents);
+  return { sourceSpent, donorSpent };
 }
 
 export type ContingencyClaim<PipeId extends string> = CoverageSource & { sourceId: PipeId };

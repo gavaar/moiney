@@ -35,15 +35,16 @@ async function setup() {
 it("applies coverage once through spent, then settles, and records reciprocal source/donor snapshots", async () => {
   const { t, auth, source, donor } = await setup();
   await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
-  expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ spent: 0, fed: -500, capacity: 4000, pendingFedAdjustment: 0 });
-  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 6000, fed: 6000 });
+  // The root redistributes the uncovered 500-cent deficit to the lowest-priority child.
+  expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ spent: 0, fed: 0, capacity: 4000, pendingFedAdjustment: 0 });
+  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 6000, fed: 5500 });
   const [event] = await auth.query(api.events.latest, { pipeId: source });
   if (event.type !== "settlement") throw new Error("Expected settlement");
   const [mirror] = await auth.query(api.events.latest, { pipeId: donor });
   expect(event).toMatchObject({
     type: "settlement",
     before: { spent: 7000, fed: 4000 },
-    after: { spent: 0, fed: -500 },
+    after: { spent: 0, fed: 0 },
     coverage: { amountCents: 2000, pipeId: donor, name: "Reserve", icon: "shield", before: { spent: 4000, fed: 6000 }, after: { spent: 6000, fed: 6000 } }
   });
   expect(mirror).toMatchObject({
@@ -87,6 +88,22 @@ it.each(["manual", "cron"] as const)("records aggregate coverage beyond the tran
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
 
+it.each([
+  { side: "source", spent: MAX_AMOUNT + 2, donorSpent: 0 },
+  { side: "donor", spent: 7000, donorSpent: MAX_AMOUNT },
+])("rolls back coverage when the resulting $side spending exceeds the limit", async ({ spent, donorSpent }) => {
+  const { t, auth, source, donor } = await setup();
+  await t.run(async ctx => {
+    await ctx.db.patch("pipes", source, { spent });
+    await ctx.db.patch("pipes", donor, { spent: donorSpent, fed: donorSpent + 1 });
+  });
+  await expect(auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source }))
+    .rejects.toThrow("Amount exceeds the maximum allowed value");
+  expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ spent });
+  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: donorSpent });
+  expect(await auth.query(api.events.latest, {})).toEqual([]);
+});
+
 it("conserves total settled funding and preserves the source's original expense attribution", async () => {
   const { t, auth, source, donor } = await setup();
   await t.run(ctx => ctx.db.patch("pipes", source, { spent: 0 }));
@@ -105,9 +122,9 @@ it("conserves total settled funding and preserves the source's original expense 
 });
 
 it.each([
-  { capacity: -3000, spent: 0, donorFed: 5000, donorSpent: 1000, amount: 3000, expectedFed: 7500 },
-  { capacity: 4000, spent: 4000, donorFed: 6000, donorSpent: 4000, amount: 0, expectedFed: 500 },
-  { capacity: 4000, spent: 7000, donorFed: 2000, donorSpent: 4000, amount: 0, expectedFed: -2500 },
+  { capacity: -3000, spent: 0, donorFed: 5000, donorSpent: 1000, amount: 3000, settledFed: 7500, finalSourceFed: -3000, finalDonorFed: 6000 },
+  { capacity: 4000, spent: 4000, donorFed: 6000, donorSpent: 4000, amount: 0, settledFed: 0, finalSourceFed: 500, finalDonorFed: 6000 },
+  { capacity: 4000, spent: 7000, donorFed: 2000, donorSpent: 4000, amount: 0, settledFed: 0, finalSourceFed: 0, finalDonorFed: -500 },
 ])("covers $amount cents for capacity=$capacity and spent=$spent", async row => {
   const { t, auth, source, donor } = await setup();
   await t.run(async ctx => {
@@ -116,8 +133,11 @@ it.each([
   });
   await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
   const [event] = await auth.query(api.events.latest, { pipeId: source });
-  expect(event).toMatchObject({ after: { fed: row.expectedFed } });
-  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: row.donorSpent + row.amount });
+  expect(event).toMatchObject({ after: { fed: row.settledFed } });
+  expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ fed: row.finalSourceFed });
+  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({
+    spent: row.donorSpent + row.amount, fed: row.finalDonorFed,
+  });
   expect(await auth.query(api.events.latest, { pipeId: donor })).toHaveLength(row.amount ? 1 : 0);
 });
 

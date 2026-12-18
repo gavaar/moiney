@@ -1,17 +1,59 @@
 import { describe, expect, it } from "vitest";
 import {
-  calculatePipeRulePatch,
+  calculatePipeSettlement,
   computePipeTree,
   recalculatePipes,
   shouldTriggerPipeRule,
   splitEvenly,
 } from "./pipes";
 
-describe("calculatePipeRulePatch", () => {
-  it("calculates a cron settlement without database access", () => {
+describe("calculatePipeSettlement", () => {
+  it.each([
+    { fed: 100, spent: 80, pendingFedAdjustment: 5, balance: 25 },
+    { fed: 100, spent: 120, pendingFedAdjustment: -5, balance: -25 },
+    { fed: 0, spent: -1, pendingFedAdjustment: 0, balance: 1 },
+    { fed: -10, spent: -10, pendingFedAdjustment: 0, balance: 0 },
+  ])("returns $balance cents to the immediate parent on a zero-capacity reset", ({
+    fed, spent, pendingFedAdjustment, balance,
+  }) => {
+    const { patch, parentTransfer } = calculatePipeSettlement(
+      { parentId: "parent", capacity: 0, fed, spent, pendingFedAdjustment },
+      { now: 0 },
+    );
+    expect(patch).toEqual({ fed: 0, spent: 0, pendingFedAdjustment: 0 });
+    expect(parentTransfer).toEqual(balance === 0 ? undefined : { parentId: "parent", fedDelta: balance });
+    expect(patch.fed + (parentTransfer?.fedDelta ?? 0)).toBe(fed + pendingFedAdjustment - spent);
+  });
+
+  it.each([
+    { kind: "root", config: { capacity: 0 } },
+    { kind: "loan", config: { capacity: -1, parentId: "parent" } },
+    { kind: "instant", config: { capacity: 100, parentId: "parent", rule: "instant_settlement" } },
+    { kind: "self-destruct", config: { capacity: 100, parentId: "parent", rule: "self_destruct" } },
+    { kind: "zero capacity update", config: { capacity: 100, parentId: "parent", capUpdateValue: 0 } },
+  ] as const)("keeps the signed balance local for $kind", ({ config }) => {
+    const { patch, parentTransfer } = calculatePipeSettlement({ ...config, fed: 90, spent: 110 }, { now: 0 });
+    expect(parentTransfer).toBeUndefined();
+    expect(patch).toStrictEqual({
+      fed: -20, spent: 0, ...("capUpdateValue" in config ? { capacity: -10 } : {}),
+    });
+  });
+
+  it("rejects a balance outside the safe whole-cent range", () => {
+    expect(() => calculatePipeSettlement(
+      { parentId: "parent", capacity: 0, fed: Number.MAX_SAFE_INTEGER, spent: -1 },
+      { now: 0 },
+    )).toThrow("safe integer");
+  });
+
+  it.each([
+    { execution: "manual", options: {}, expectedCapacity: 810 },
+    { execution: "three occurrences overdue", options: { occurrences: 3 }, expectedCapacity: 830 },
+  ])("settles spending once and applies the configured cron credit ($execution)", ({ options, expectedCapacity }) => {
     expect(
-      calculatePipeRulePatch(
+      calculatePipeSettlement(
         {
+          parentId: "parent",
           fed: 500,
           spent: 200,
           pendingFedAdjustment: 25,
@@ -19,19 +61,22 @@ describe("calculatePipeRulePatch", () => {
           capUpdateValue: 10,
           rule: "cron",
           cronInterval: { interval: 1, unit: "days" },
-          cronNextDate: Date.UTC(2026, 5, 15, 12),
+          cronNextDate: Date.UTC(2026, 5, 13, 5),
         },
         {
           now: Date.UTC(2026, 5, 15, 13),
-          capUpdateValue: 30,
+          ...options,
         },
       ),
     ).toEqual({
-      fed: 325,
-      spent: 0,
-      pendingFedAdjustment: 0,
-      capacity: 830,
-      cronNextDate: Date.UTC(2026, 5, 16, 5),
+      parentTransfer: undefined,
+      patch: {
+        fed: 325,
+        spent: 0,
+        pendingFedAdjustment: 0,
+        capacity: expectedCapacity,
+        cronNextDate: Date.UTC(2026, 5, 16, 5),
+      },
     });
   });
 });

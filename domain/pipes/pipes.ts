@@ -1,7 +1,9 @@
+import { assertSafeAmount } from "../money";
 import { computeCronNextDate, type CronUnit } from "../scheduling";
 import type { PipeRule } from "./rules";
 
-export type PipeRuleState = {
+export type PipeRuleState<TPipeId extends string = string> = {
+  parentId?: TPipeId;
   fed: number;
   spent: number;
   pendingFedAdjustment?: number;
@@ -20,22 +22,34 @@ export type PipeRulePatch = {
   cronNextDate?: number;
 };
 
-export function calculatePipeRulePatch(
-  pipe: PipeRuleState,
-  opts: { now: number; capUpdateValue?: number },
-): PipeRulePatch {
-  const patch: PipeRulePatch = {
-    fed: pipe.fed + (pipe.pendingFedAdjustment ?? 0) - pipe.spent,
-    spent: 0,
-  };
+/** Settle once after coverage. Only scheduled runs supply a due count to repeat the capacity credit. */
+export function calculatePipeSettlement<TPipeId extends string>(
+  pipe: PipeRuleState<TPipeId>,
+  opts: { now: number; occurrences?: number },
+) {
+  const funded = assertSafeAmount(pipe.fed + (pipe.pendingFedAdjustment ?? 0));
+  const balance = assertSafeAmount(funded - pipe.spent);
+  const capUpdateValue = pipe.rule === "self_destruct" ? undefined : pipe.capUpdateValue;
+
+  // Deletion owns the final transfer for a self-destructing pipe.
+  const parentTransfer =
+    pipe.parentId !== undefined &&
+    pipe.rule !== "instant_settlement" &&
+    pipe.rule !== "self_destruct" &&
+    pipe.capacity >= 0 &&
+    capUpdateValue === undefined &&
+    balance !== 0
+      ? { parentId: pipe.parentId, fedDelta: balance }
+      : undefined;
+  const patch: PipeRulePatch = { fed: parentTransfer ? 0 : balance, spent: 0 };
 
   if (pipe.pendingFedAdjustment !== undefined) {
     patch.pendingFedAdjustment = 0;
   }
 
-  const capUpdateValue = pipe.rule === "self_destruct" ? undefined : opts.capUpdateValue ?? pipe.capUpdateValue;
-  if (capUpdateValue != null) {
-    patch.capacity = pipe.capacity - pipe.spent + capUpdateValue;
+  if (capUpdateValue !== undefined) {
+    const credit = capUpdateValue * (opts.occurrences ?? 1);
+    patch.capacity = assertSafeAmount(pipe.capacity - pipe.spent + credit);
   }
 
   if (pipe.rule === "cron" && pipe.cronInterval && pipe.cronNextDate != null) {
@@ -47,7 +61,7 @@ export function calculatePipeRulePatch(
     );
   }
 
-  return patch;
+  return { patch, parentTransfer };
 }
 
 export function splitEvenly<TPipeId extends string>(

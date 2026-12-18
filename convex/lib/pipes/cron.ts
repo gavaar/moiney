@@ -2,15 +2,20 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import {
   allocateContingencyCoverage,
-  calculatePipeRulePatch,
+  calculatePipeSettlement,
   recalculatePipes,
 } from "../../../domain/pipes";
 import { countDueCronOccurrences } from "../../../domain/scheduling";
 import { MAX_PIPES_PER_USER } from "../constants";
 import { recordSettlementHistory } from "../events/settlement";
-import { assertAmountLimit } from "../../../domain/money";
 import { ConvexError } from "convex/values";
-import { preparePipeContingencyEligibility, type AppliedContingencyCoverage } from "./contingency";
+import { applyParentTransfer } from "./pipes";
+import {
+  planContingencyCoverage,
+  preparePipeContingencyEligibility,
+  type AppliedContingencyCoverage,
+  type ContingencyPlan,
+} from "./contingency";
 
 const CRON_CANDIDATE_PAGE_SIZE = 500;
 // Four maximum-size user snapshots keep the aggregate read/write set bounded.
@@ -159,44 +164,54 @@ function calculateUserCronPlan(
   const settlements: CronSettlement[] = [];
   const eligible = preparePipeContingencyEligibility(pipes);
   // Query pages are only user triggers. The bounded snapshot owns complete groups.
-  const due = pipes.filter(pipe => countDueOccurrences(pipe, now) > 0 && !blockedRoots.has(rootByPipeId.get(pipe._id)!))
-    .sort((a, b) => a.cronNextDate! - b.cronNextDate! || a.priority - b.priority || (a._id < b._id ? -1 : a._id > b._id ? 1 : 0));
-  const groups = new Map<string, Doc<"pipes">[]>();
-  for (const pipe of due) {
-    const key = `${pipe.cronNextDate}:${pipe.priority}`;
+  const due = pipes
+    .map(pipe => ({ pipe, occurrences: countDueOccurrences(pipe, now) }))
+    .filter(({ pipe, occurrences }) => occurrences > 0 && !blockedRoots.has(rootByPipeId.get(pipe._id)!))
+    .sort(({ pipe: a }, { pipe: b }) =>
+      a.cronNextDate! - b.cronNextDate! || a.priority - b.priority || (a._id < b._id ? -1 : a._id > b._id ? 1 : 0));
+  const groups = new Map<string, typeof due>();
+  for (const entry of due) {
+    const key = `${entry.pipe.cronNextDate}:${entry.pipe.priority}`;
     const group = groups.get(key) ?? [];
-    group.push(pipe);
+    group.push(entry);
     groups.set(key, group);
   }
   for (const group of groups.values()) {
     const claimsByDonor = new Map<Id<"pipes">, Doc<"pipes">[]>();
-    for (const pipe of group) {
+    for (const { pipe } of group) {
       const donorId = pipe.contingencyPipeId;
       if (!donorId || !eligible(pipe._id).includes(donorId)) continue;
       const claims = claimsByDonor.get(donorId) ?? [];
       claims.push(workingById.get(pipe._id)!);
       claimsByDonor.set(donorId, claims);
     }
-    const coverages = new Map<Id<"pipes">, AppliedContingencyCoverage>();
+    const coveragePlans = new Map<Id<"pipes">, ContingencyPlan>();
     for (const [donorId, claims] of claimsByDonor) {
-      const allocated = allocateContingencyCoverage(claims.map(pipe => ({ sourceId: pipe._id, capacity: pipe.capacity, spent: pipe.spent, rule: pipe.rule })), workingById.get(donorId)!);
+      const allocated = allocateContingencyCoverage(
+        claims.map(({ _id, capacity, spent, rule }) => ({ sourceId: _id, capacity, spent, rule })),
+        workingById.get(donorId)!,
+      );
       for (const { sourceId, coverageCents } of allocated) {
-        const before = workingById.get(donorId)!;
-        const after = { ...before, spent: assertAmountLimit(before.spent + coverageCents) };
-        assertAmountLimit(workingById.get(sourceId)!.spent - coverageCents);
-        workingById.set(donorId, after);
-        coverages.set(sourceId, { amountCents: coverageCents, before, after });
+        const plan = planContingencyCoverage(
+          workingById.get(sourceId)!,
+          workingById.get(donorId)!,
+          coverageCents,
+        );
+        workingById.set(donorId, plan.coverage.after);
+        coveragePlans.set(sourceId, plan);
       }
     }
     // All coverage in this group precedes rule execution, including a due donor's.
-    for (const pipe of group) {
+    for (const { pipe, occurrences } of group) {
       const current = workingById.get(pipe._id)!;
-      const coverage = coverages.get(pipe._id);
-      const covered = coverage ? { ...current, spent: current.spent - coverage.amountCents } : current;
-      const patch = calculatePipeRulePatch(covered, {
-        now,
-        capUpdateValue: current.capUpdateValue == null ? undefined : current.capUpdateValue * countDueOccurrences(current, now),
-      });
+      const plan = coveragePlans.get(pipe._id);
+      const coverage = plan?.coverage;
+      const { patch, parentTransfer } = calculatePipeSettlement(plan?.coveredSource ?? current, { now, occurrences });
+      if (parentTransfer) {
+        const parent = workingById.get(parentTransfer.parentId);
+        const updated = applyParentTransfer(current, parent, parentTransfer.fedDelta);
+        workingById.set(updated._id, updated);
+      }
       const after = { ...current, ...patch };
       workingById.set(current._id, after);
       settlements.push({ before: current, after, ...(coverage ? { coverage } : {}) });
