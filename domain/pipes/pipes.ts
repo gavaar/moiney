@@ -178,78 +178,51 @@ export function buildChildrenMap<
   return map;
 }
 
-export function computePipeDerivedValues(
-  pipe: {
-    capacity?: number;
-    spent?: number;
-    fed?: number;
-    pendingFedAdjustment?: number;
-  },
-  children: {
-    capacity?: number;
-    spent?: number;
-    fed?: number;
-    pendingFedAdjustment?: number;
-  }[],
-): {
-  capacity?: number;
+type PipeTotals = {
+  capacity: number;
   spent: number;
   fed: number;
   pendingFedAdjustment?: number;
-} {
-  if (children.length === 0) {
-    const pendingFedAdjustment = pipe.pendingFedAdjustment ?? 0;
-    return {
-      capacity: pipe.capacity,
-      spent: pipe.spent ?? 0,
-      fed: pipe.fed ?? 0,
-      ...(pendingFedAdjustment === 0 ? {} : { pendingFedAdjustment }),
-    };
+};
+
+export function computePipeDerivedValues(
+  pipe: Partial<PipeTotals>,
+  children: readonly Partial<PipeTotals>[],
+): PipeTotals {
+  let capacity = pipe.capacity ?? 0;
+  let spent = pipe.spent ?? 0;
+  let fed = pipe.fed ?? 0;
+  let pendingFedAdjustment = pipe.pendingFedAdjustment ?? 0;
+
+  for (const child of children) {
+    capacity += child.capacity ?? 0;
+    spent += child.spent ?? 0;
+    fed += child.fed ?? 0;
+    pendingFedAdjustment += child.pendingFedAdjustment ?? 0;
   }
 
-  const pendingFedAdjustment =
-    children.reduce((s, c) => s + (c.pendingFedAdjustment ?? 0), 0) +
-    (pipe.pendingFedAdjustment ?? 0);
-
   return {
-    capacity: children.reduce((s, c) => s + (c.capacity ?? Infinity), 0),
-    spent: children.reduce((s, c) => s + (c.spent ?? 0), 0),
-    fed: children.reduce((s, c) => s + (c.fed ?? 0), 0) + (pipe.fed ?? 0),
+    capacity,
+    spent,
+    fed,
     ...(pendingFedAdjustment === 0 ? {} : { pendingFedAdjustment }),
   };
 }
 
-export function computePipeTree<TPipeId extends string>(
-  pipes: {
-    _id: TPipeId;
-    parentId?: TPipeId;
-    capacity?: number;
-    spent?: number;
-    fed?: number;
-    pendingFedAdjustment?: number;
-  }[],
-): Map<
-  TPipeId,
-  {
-    capacity?: number;
-    spent: number;
-    fed: number;
-    pendingFedAdjustment?: number;
-  }
-> {
-  const childrenByParent = buildChildrenMap(pipes);
-  const computed = new Map<
-    TPipeId,
-    {
-      capacity?: number;
-      spent: number;
-      fed: number;
-      pendingFedAdjustment?: number;
-    }
-  >();
+type PipeNode<TPipeId extends string> = Partial<PipeTotals> & {
+  _id: TPipeId;
+  parentId?: TPipeId;
+};
 
-  function computePipe(pipe: (typeof pipes)[number]) {
-    if (computed.has(pipe._id)) return computed.get(pipe._id)!;
+export function computePipeTree<TPipeId extends string>(
+  pipes: readonly PipeNode<TPipeId>[],
+): Map<TPipeId, PipeTotals> {
+  const childrenByParent = buildChildrenMap(pipes);
+  const computed = new Map<TPipeId, PipeTotals>();
+
+  function computePipe(pipe: PipeNode<TPipeId>): PipeTotals {
+    const existing = computed.get(pipe._id);
+    if (existing) return existing;
     const children = (childrenByParent.get(pipe._id) ?? []).map(computePipe);
     const result = computePipeDerivedValues(pipe, children);
     computed.set(pipe._id, result);
@@ -268,7 +241,7 @@ type ReconciliationState<TPipeId extends string> = {
     TPipeId,
     { _id: TPipeId; priority: number; capacity?: number }[]
   >;
-  computed: Map<TPipeId, { capacity?: number }>;
+  computed: Map<TPipeId, PipeTotals>;
   fedById: Map<TPipeId, number>;
   subtreeFedById: Map<TPipeId, number>;
 };

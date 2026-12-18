@@ -17,6 +17,16 @@ rejection of unsupported fractional precision, deterministic remainder
 allocation, negative amounts and zero policy, and conservation across feeds,
 spending, transfers, refunds, and allocation.
 
+### Pipe balances and subtree totals
+
+Each pipe stores its own signed `capacity`, `fed`, `spent`, and
+`pendingFedAdjustment`. Each subtree total adds the pipe's own value to the
+corresponding totals of its immediate children. Missing values contribute zero.
+A parent with zero capacity of its own can still have spending of its own.
+
+Use stored values as the input to aggregation. The pipe catalog already exposes
+subtree totals, so adding descendants to a catalog entry would count them twice.
+
 ## D008: Rule Execution And Cap Update
 
 Status: Implemented

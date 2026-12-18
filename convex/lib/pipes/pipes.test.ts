@@ -385,15 +385,15 @@ describe("computePipeDerivedValues", () => {
     expect(result).toEqual({ capacity: 100, spent: 0, fed: 0 });
   });
 
-  it("defaults undefined capacity to undefined for leaf pipe", () => {
+  it("defaults missing leaf capacity to zero", () => {
     const result = computePipeDerivedValues(
       { capacity: undefined, spent: 10, fed: 20 },
       [],
     );
-    expect(result).toEqual({ capacity: undefined, spent: 10, fed: 20 });
+    expect(result).toEqual({ capacity: 0, spent: 10, fed: 20 });
   });
 
-  it("sums children capacities for a parent pipe (undefined → Infinity)", () => {
+  it("counts a missing child capacity as zero alongside finite capacities", () => {
     const result = computePipeDerivedValues(
       { capacity: 999, spent: 10, fed: 5 },
       [
@@ -402,16 +402,15 @@ describe("computePipeDerivedValues", () => {
         { capacity: undefined, spent: 0, fed: 0 },
       ],
     );
-    expect(result).toEqual({ capacity: Infinity, spent: 15, fed: 155 });
+    expect(result).toEqual({ capacity: 1799, spent: 25, fed: 155 });
   });
 
-  it("includes parent's own stored fed as excess in total fed", () => {
+  it("includes the parent's own capacity, spent and fed in its totals", () => {
     const result = computePipeDerivedValues(
       { capacity: 999, spent: 10, fed: 100 },
       [{ capacity: 500, spent: 10, fed: 200 },],
     );
-    // children fed sum = 200, parent's own fed = 100 → total fed = 300
-    expect(result).toEqual({ capacity: 500, spent: 10, fed: 300 });
+    expect(result).toEqual({ capacity: 1499, spent: 20, fed: 300 });
   });
 
   it("returns 0 for all values when parent has no children and no values set", () => {
@@ -419,10 +418,10 @@ describe("computePipeDerivedValues", () => {
       {},
       [],
     );
-    expect(result).toEqual({ capacity: undefined, spent: 0, fed: 0 });
+    expect(result).toEqual({ capacity: 0, spent: 0, fed: 0 });
   });
 
-  it("returns Infinity capacity for parent when all children have no capacity", () => {
+  it("returns zero capacity when the entire tree has no capacity set", () => {
     const result = computePipeDerivedValues(
       {},
       [
@@ -430,7 +429,7 @@ describe("computePipeDerivedValues", () => {
         {},
       ],
     );
-    expect(result).toEqual({ capacity: Infinity, spent: 0, fed: 0 });
+    expect(result).toEqual({ capacity: 0, spent: 0, fed: 0 });
   });
 });
 
@@ -522,12 +521,12 @@ describe("recalculatePipes", () => {
     expect(Array.from(map.values()).reduce((s, v) => s + v, 0)).toBe(2000);
   });
 
-  it("splits evenly among same-priority children with no caps", () => {
+  it("splits evenly among same-priority children with enough capacity", () => {
     const result = recalculatePipes([
       { _id: "a", parentId: undefined, priority: 0, fed: 0 },
       { _id: "b", parentId: "a", priority: 0, fed: 1000 },
-      { _id: "c", parentId: "b", priority: 0, fed: 0 },
-      { _id: "d", parentId: "b", priority: 0, fed: 0 },
+      { _id: "c", parentId: "b", priority: 0, capacity: 1000, fed: 0 },
+      { _id: "d", parentId: "b", priority: 0, capacity: 1000, fed: 0 },
     ]);
     const map = new Map(result.map((r) => [r._id, r.fed]));
     expect(map.get("a")).toBe(0);

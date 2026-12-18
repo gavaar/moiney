@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calculatePipeRulePatch,
+  computePipeTree,
   recalculatePipes,
   shouldTriggerPipeRule,
   splitEvenly,
@@ -105,7 +106,47 @@ describe("splitEvenly", () => {
   });
 });
 
+describe("computePipeTree", () => {
+  it("counts signed balances at every level exactly once, regardless of input order", () => {
+    const totals = computePipeTree([
+      { _id: "loan", parentId: "group", capacity: -100, fed: -80, spent: 5, pendingFedAdjustment: 5 },
+      { _id: "root", capacity: 50, fed: 30, spent: -10, pendingFedAdjustment: -2 },
+      { _id: "group", parentId: "root", capacity: 20, fed: 10, spent: 100, pendingFedAdjustment: -3 },
+      { _id: "budget", parentId: "group", capacity: 200, fed: 150, spent: -20 },
+    ]);
+
+    expect(totals.get("group")).toEqual({ capacity: 120, fed: 80, spent: 85, pendingFedAdjustment: 2 });
+    expect(totals.get("root")).toEqual({ capacity: 170, fed: 110, spent: 75 });
+  });
+});
+
 describe("recalculatePipes", () => {
+  it("fills children first, then retains the parent's share of subtree capacity", () => {
+    const result = recalculatePipes([
+      { _id: "root", priority: 0, fed: 151 },
+      { _id: "group", parentId: "root", priority: 0, capacity: 50 },
+      { _id: "child", parentId: "group", priority: 0, capacity: 100 },
+    ]);
+
+    expect(result).toEqual([
+      { _id: "root", fed: 1 },
+      { _id: "group", fed: 50 },
+      { _id: "child", fed: 100 },
+    ]);
+  });
+
+  it("keeps funding at the root when all capacities default to zero", () => {
+    expect(recalculatePipes([
+      { _id: "root", priority: 0, fed: 100 },
+      { _id: "group", parentId: "root", priority: 0 },
+      { _id: "child", parentId: "group", priority: 0 },
+    ])).toEqual([
+      { _id: "root", fed: 100 },
+      { _id: "group", fed: 0 },
+      { _id: "child", fed: 0 },
+    ]);
+  });
+
   it("allocates parent fed to a child up to its capacity", () => {
     const result = recalculatePipes([
       { _id: "root", parentId: undefined, priority: 0, fed: 1000 },
