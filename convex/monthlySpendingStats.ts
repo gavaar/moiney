@@ -14,6 +14,7 @@ import { internalMutation, query, type MutationCtx } from "./_generated/server";
 import { paginationOptsValidator } from "convex/server";
 import { requireAuth } from "./lib/auth";
 import { MAX_PIPES_PER_USER } from "./lib/constants";
+import { projectPipeCatalog } from "./lib/pipes";
 import { summarizeMonthlyEventSpending } from "../domain/statistics/eventSpending";
 import { historyEventFromDocument } from "./lib/events/persistence";
 
@@ -252,7 +253,7 @@ async function captureMonth(ctx: MutationCtx, args: CaptureArgs): Promise<null> 
     .withIndex("by_userId", q => q.eq("userId", args.userId))
     .take(MAX_PIPES_PER_USER + 1);
   if (pipes.length > MAX_PIPES_PER_USER) throw new Error("Pipe limit exceeded");
-  const feedSnapshot = summarizeRootFeedSnapshot(pipes);
+  const feedSnapshot = summarizeRootFeedSnapshot(projectPipeCatalog(pipes));
 
   await ctx.db.insert("monthlySpendingStats", {
     userId: args.userId,

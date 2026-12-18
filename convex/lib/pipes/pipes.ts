@@ -1,9 +1,21 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
-import { calculatePipeRulePatch, recalculatePipes } from "../../../domain/pipes";
+import { calculatePipeRulePatch, computePipeTree, recalculatePipes } from "../../../domain/pipes";
 import type { SettlementCause } from "../../../domain/events";
 import { recordSettlementHistory } from "../events/settlement";
 import { applyContingencyCoverage } from "./contingency";
+
+export function projectPipeCatalog(pipes: readonly Doc<"pipes">[]): Doc<"pipes">[] {
+  const totals = computePipeTree(pipes);
+  return pipes.map((pipe) => {
+    const balances = totals.get(pipe._id)!;
+    return {
+      ...pipe,
+      ...balances,
+      pendingFedAdjustment: balances.pendingFedAdjustment ?? 0,
+    };
+  });
+}
 
 export async function executePipeRule(
   ctx: MutationCtx,

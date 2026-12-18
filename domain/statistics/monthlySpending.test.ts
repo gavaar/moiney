@@ -135,3 +135,15 @@ it("summarizes root feed and boiler balances without double-counting children", 
     producedCents: 18_500,
   });
 });
+
+it.each([
+  { adjustment: 200, volumeCents: 1_800, producedCents: 1_500 },
+  { adjustment: -100, volumeCents: 2_100, producedCents: 1_800 },
+])("counts an external payment or refund once across roots (adjustment $adjustment)", ({
+  adjustment, volumeCents, producedCents,
+}) => {
+  expect(summarizeRootFeedSnapshot([
+    { fed: 1_000, spent: adjustment, pendingFedAdjustment: adjustment, contributedFed: 700 },
+    { fed: 1_000 - adjustment, spent: 0 },
+  ])).toEqual({ volumeCents, producedCents });
+});

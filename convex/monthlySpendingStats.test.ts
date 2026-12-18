@@ -6,6 +6,7 @@ import schema from "./schema";
 import { modules } from "./test.setup";
 import { insertFinancialOperation } from "./lib/events/financial";
 import { insertHistoryOperation } from "./lib/events/persistence";
+import { summarizeRootFeedSnapshot } from "../domain/statistics/monthlySpending";
 
 it("scheduled captures use event snapshots without restating frozen reports", async () => {
   const t = convexTest(schema, modules);
@@ -228,7 +229,7 @@ it("captures the previous UTC month's spending once for every user", async () =>
   );
 });
 
-it("captures volume and produced from the user's root feeds and boilers", async () => {
+it("freezes the same recursive feed and boiler balances as the live report", async () => {
   const t = convexTest(schema, modules);
   const now = Date.UTC(2026, 6, 1, 5);
   const userId = await t.run(async (ctx) => {
@@ -252,7 +253,7 @@ it("captures volume and produced from the user's root feeds and boilers", async 
       spent: 2_000,
       sourceType: "feed",
     });
-    await ctx.db.insert("pipes", {
+    const boilerId = await ctx.db.insert("pipes", {
       userId,
       name: "Investment",
       icon: "trending-up",
@@ -262,6 +263,27 @@ it("captures volume and produced from the user's root feeds and boilers", async 
       spent: 1_000,
       sourceType: "boiler",
       contributedFed: 12_000,
+    });
+    const groupId = await ctx.db.insert("pipes", {
+      userId,
+      parentId: boilerId,
+      name: "Travel",
+      icon: "airplane",
+      priority: 1,
+      capacity: 0,
+      fed: 3_000,
+      spent: 200,
+    });
+    await ctx.db.insert("pipes", {
+      userId,
+      parentId: groupId,
+      name: "Flights",
+      icon: "airplane",
+      priority: 1,
+      capacity: 1_000,
+      fed: 1_000,
+      spent: 500,
+      pendingFedAdjustment: 300,
     });
     await ctx.db.insert("pipes", {
       userId,
@@ -291,15 +313,13 @@ it("captures volume and produced from the user's root feeds and boilers", async 
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   vi.useRealTimers();
 
-  const stat = await t
-    .withIdentity({ subject: userId })
-    .query(api.monthlySpendingStats.getMine, {
-      periodStart: Date.UTC(2026, 5, 1),
-    });
-  expect(stat).toMatchObject({
-    volumeCents: 22_000,
-    producedCents: 19_000,
+  const auth = t.withIdentity({ subject: userId });
+  const live = summarizeRootFeedSnapshot(await auth.query(api.pipes.getPipes, {}));
+  expect(live).toEqual({ volumeCents: 30_100, producedCents: 23_100 });
+  const stat = await auth.query(api.monthlySpendingStats.getMine, {
+    periodStart: Date.UTC(2026, 5, 1),
   });
+  expect(stat).toMatchObject(live);
 });
 
 it("freezes the top overspending leaves by net logical expenses and capacity at capture", async () => {

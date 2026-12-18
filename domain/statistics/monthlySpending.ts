@@ -134,15 +134,18 @@ type FeedSnapshot = {
   parentId?: unknown;
   fed: number;
   spent: number;
+  pendingFedAdjustment?: number;
   contributedFed?: number;
 };
 
-export function summarizeRootFeedSnapshot(pipes: FeedSnapshot[]) {
+/** Each root must already include its descendants' balances. */
+export function summarizeRootFeedSnapshot(pipes: readonly FeedSnapshot[]) {
   return pipes.reduce(
     (summary, pipe) => {
       if (pipe.parentId !== undefined) return summary;
-      summary.volumeCents += pipe.fed - pipe.spent;
-      summary.producedCents += (pipe.contributedFed ?? pipe.fed) - pipe.spent;
+      const spentFromFeed = pipe.spent - (pipe.pendingFedAdjustment ?? 0);
+      summary.volumeCents += pipe.fed - spentFromFeed;
+      summary.producedCents += (pipe.contributedFed ?? pipe.fed) - spentFromFeed;
       return summary;
     },
     { volumeCents: 0, producedCents: 0 },

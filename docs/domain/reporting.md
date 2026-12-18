@@ -134,13 +134,17 @@ exceeds its ceiling, report no offenders. Deleted leaves cannot rank at capture;
 the capture freezes offender names, amounts, and ranks. Historical snapshots
 without offender data retain an unavailable ranking rather than being rebuilt.
 
-Each new summary freezes two account-wide root values at capture time. Volume
-is the sum of `fed - spent` across root feeds and boilers. Produced is the sum of
-`(contributedFed ?? fed) - spent` across those roots. Descendants are excluded to
-avoid double-counting allocated liquidity. These fields remain optional on
-persisted rows because historical snapshots cannot accurately be reconstructed
-and are not backfilled. Total income is optional for the same reason on rows
-captured before its addition.
+Live and captured reports count each root once using its
+[subtree totals](accounting.md#pipe-balances-and-subtree-totals). Volume sums
+`fed - spent + (pendingFedAdjustment ?? 0)`. Produced uses the same calculation
+with `contributedFed ?? fed` as the funding amount, preserving each boiler's
+own contributed principal. The signed adjustment prevents counting an external
+payment or refund twice because it already changed the paying or receiving
+tree's funding.
+
+Snapshots freeze both values at capture time. Volume, Produced and total income
+remain optional on older rows because missing historical values cannot be
+reconstructed reliably.
 
 The first successful capture is immutable. Subsequent transaction creation,
 editing, movement, or deletion does not restate a captured month. User and event

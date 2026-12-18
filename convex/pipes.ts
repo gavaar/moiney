@@ -6,16 +6,16 @@ import {
   type MutationCtx,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
-import type { Id, Doc } from "./_generated/dataModel";
+import type { Id } from "./_generated/dataModel";
 import { requireAuth } from "./lib/auth";
 import { ruleConfigurationFields } from "./lib/pipes/ruleConfig";
 import { startNextSelfDestruct } from "./lib/pipes/selfDestruct";
-import { computePipeTree } from "../domain/pipes";
 import {
   addFeedOperation,
   addPipeOperation,
   type CronContinuation,
   executePipeRuleNowOperation,
+  projectPipeCatalog,
   runDueCronRulesOperation,
   updatePipeOperation,
   updatePipeRuleOperation,
@@ -210,17 +210,6 @@ export const getPipes = query({
       .withIndex("by_userId", (q) => q.eq("userId", userId))
       .collect();
 
-    const computed = computePipeTree(pipes);
-
-    return pipes.map((pipe) => {
-      const v = computed.get(pipe._id)!;
-      return {
-        ...pipe,
-        capacity: v.capacity,
-        spent: v.spent,
-        fed: v.fed,
-        pendingFedAdjustment: v.pendingFedAdjustment ?? 0,
-      };
-    }) as Doc<"pipes">[];
+    return projectPipeCatalog(pipes);
   },
 });
