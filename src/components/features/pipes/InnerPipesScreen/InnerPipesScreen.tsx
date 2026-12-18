@@ -4,7 +4,6 @@ import { useIsFocused } from "expo-router/react-navigation";
 import { usePipeSelection } from "@features/pipes/context/PipeSelectionContext";
 import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import type { PipeModel } from "@features/pipes/data/pipes";
-import { expectedMonthlyCapacity } from "@domain/statistics/expectedMonthlyCapacity";
 import { getSubtreePipeIds } from "@features/pipes/data/subtree";
 import { prepareContingencyPreview } from "@features/pipes/data/contingencyPreview";
 import { PipesList } from "@features/pipes/components/PipesList";
@@ -32,18 +31,18 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
   const { selectedPipe, selectedPipePath, selectPipe } = usePipeSelection();
   const { childrenByParent, allPipes } = usePipeCatalog();
 
-  const fed = selectedPipe?.fed ?? 0;
-  const spent = selectedPipe?.spent ?? 0;
-  const pendingFedAdjustment = selectedPipe?.pendingFedAdjustment ?? 0;
-  const capacity = selectedPipe?.capacity ?? 0;
-  const visualCapacity =
-    selectedPipe?.sourceType === "boiler"
-      ? (selectedPipe.contributedFed ?? 0)
-      : capacity;
+  const balances = {
+    fed: selectedPipe?.fed ?? 0,
+    spent: selectedPipe?.spent ?? 0,
+    capacity: selectedPipe?.capacity ?? 0,
+    pendingFedAdjustment: selectedPipe?.pendingFedAdjustment ?? 0,
+  };
   const isDeleting = Boolean(selectedPipe?.deletionJobId);
 
   const selectedId = selectedPipePath[selectedPipePath.length - 1];
-  const coverageProvided = selectedId ? prepareContingencyPreview(allPipes ?? []).forDonor(selectedId) : undefined;
+  const preview = prepareContingencyPreview(allPipes ?? []);
+  const coverage = selectedId ? preview.forSource(selectedId) : undefined;
+  const coverageProvided = selectedId ? preview.forDonor(selectedId) : undefined;
   const children = childrenByParent.get(selectedId) ?? [];
   const expensePipe = !isDeleting && children.length === 0 ? selectedPipe : null;
   const focused = useIsFocused();
@@ -55,13 +54,6 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
   }, [expensePipeId, focused]);
   const ruleNow = useRuleClock(Boolean(selectedPipe));
   const monthlySpent = useMonthlyPipeSpending(selectedId ?? null, ruleNow);
-  const expected = selectedPipe
-    ? expectedMonthlyCapacity(
-        { ...selectedPipe, capacity },
-        childrenByParent,
-        ruleNow,
-      )
-    : 0;
 
   const handleSelectPipe = useCallback(
     (id: PipeModel["id"]) => selectPipe([...selectedPipePath, id]),
@@ -127,22 +119,19 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
                 keyboardShouldPersistTaps="handled"
               >
                 <PipeBars
-                  fed={fed}
-                  spent={spent}
-                  capacity={visualCapacity}
-                  expected={expected}
-                  pendingFedAdjustment={pendingFedAdjustment}
-                  rule={selectedPipe?.rule}
-                  sourceType={selectedPipe?.sourceType}
+                  {...balances}
+                  contributedFed={selectedPipe?.sourceType === "boiler" ? selectedPipe.contributedFed : undefined}
+                  instantLeaf={children.length === 0 && selectedPipe?.rule === "instant_settlement"}
                   coverageProvidedCents={coverageProvided?.amountCents}
                 />
                 <View className="px-[20px]">
                   <StatisticsRow
-                    fed={fed}
-                    spent={spent}
+                    {...balances}
                     monthlySpent={monthlySpent}
-                    expected={expected}
-                    pendingFedAdjustment={pendingFedAdjustment}
+                    coverage={coverage}
+                    coverageProvided={coverageProvided}
+                    rule={selectedPipe?.rule}
+                    cronNextDate={selectedPipe?.cronNextDate}
                     sourceType={selectedPipe?.sourceType}
                     contributedFed={selectedPipe?.contributedFed}
                     now={ruleNow}

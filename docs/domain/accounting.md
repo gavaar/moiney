@@ -140,7 +140,7 @@ changes by `value`.
 - Current-cycle liquidity is `fed - spent`, intentionally excluding the pending
   adjustment. Nonzero pending adjustment appears separately in detail statistics
   as an external settlement indicator, not extra current-cycle liquidity. The
-  pipe-detail "Remaining expected" statistic instead follows
+  pipe-detail remaining capacity statistic follows
   [D008 presentation](reporting.md#d008-presentation-statistics).
 - Pipe-tree projections aggregate pending adjustments;
   [deletion balances](deletion.md#d002-pipe-deletion-and-transaction-history) use them.
@@ -196,9 +196,8 @@ Growth is `(fed - contributedFed) / contributedFed * 100`: zero and positive
 growth are blue, negative growth is red, and growth is unavailable when
 principal is zero. Liquidity bars use principal as their baseline without
 modifying capacity; detail bars label it `contributed`. Boiler detail statistics
-omit "Remaining expected", an exception to [D008 presentation](reporting.md#d008-presentation-statistics).
-Spent-bar visibility follows the rule, not source type; childless boilers omit
-it through their automatic `instant_settlement` rule.
+show growth in place of remaining capacity. [D008 presentation](reporting.md#d008-presentation-statistics)
+owns detail bar visibility.
 
 `sourceType` and `contributedFed` remain optional persisted fields for existing
 data. Roots without `sourceType` are ordinary feeds. New roots write explicit

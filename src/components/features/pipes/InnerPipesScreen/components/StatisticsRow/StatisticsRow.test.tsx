@@ -1,21 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { colors } from "@/lib/styles";
 import userEvent from "@testing-library/user-event";
 import { StatisticsRow } from "./StatisticsRow";
-
-let mockPipesById: any;
-
-vi.mock("@features/pipes/context/PipeSelectionContext", () => ({
-  usePipeSelection: () => ({
-    selectedPipePath: ["test_pipe_id"],
-    isLoading: false,
-  }),
-}));
-vi.mock("@features/pipes/context/PipeCatalogContext", () => ({
-  usePipeCatalog: () => ({ pipesById: mockPipesById }),
-}));
 
 vi.mock("@ui/Popover", () => ({
   Popover: ({ visible, children, onClose, testID }: any) =>
@@ -38,7 +26,7 @@ const baseProps = {
   fed: 100000,
   spent: 40000,
   monthlySpent: 40000,
-  expected: 90000,
+  capacity: 90000,
 };
 
 function renderStatistics(
@@ -52,27 +40,16 @@ describe("StatisticsRow", () => {
     vi.useRealTimers();
   });
 
-  beforeEach(() => {
-    mockPipesById = {
-      test_pipe_id: {
-        id: "test_pipe_id",
-        name: "Test Pipe",
-        icon: "home-outline",
-      },
-    };
-    vi.useRealTimers();
-  });
-
-  it("shows remaining expected spending instead of carried-forward capacity", async () => {
+  it("uses current capacity and tracked spending for the remaining amount", async () => {
     const user = userEvent.setup();
-    renderStatistics({ fed: 200000, expected: 90000, spent: 40000 });
+    renderStatistics({ fed: 200000, capacity: 90000, spent: 40000 });
 
     await user.click(
-      screen.getByRole("button", { name: "Remaining expected, 500.00" }),
+      screen.getByRole("button", { name: "Remaining capacity, 500.00" }),
     );
     expect(
       screen.getByText((_, element) =>
-        element?.textContent === "The monthly expected amount is 900.00.",
+        element?.textContent === "The current capacity is 900.00.",
       ),
     ).toBeDefined();
     expect(screen.getByText((_, element) => element?.textContent ===
@@ -88,61 +65,20 @@ describe("StatisticsRow", () => {
     { fed: 100000, spent: -40000, sentence: "This pipe should have 1,400.00 of funding left after settlement." },
   ])("projects funding including pending adjustments: $sentence", async ({ sentence, ...props }) => {
     renderStatistics(props);
-    await userEvent.setup().click(screen.getByRole("button", { name: /Remaining expected,/ }));
+    await userEvent.setup().click(screen.getByRole("button", { name: /Remaining capacity,/ }));
     expect(screen.getByText((_, element) => element?.textContent === sentence)).toBeDefined();
   });
 
   it.each([
-    { expected: 90000, spent: 40000, pendingFedAdjustment: 25000, expectedLabel: "900.00", spentLabel: "400.00", externalLabel: "250.00", simpleLabel: "150.00" },
-    { expected: 10000, spent: 40000, pendingFedAdjustment: -25000, expectedLabel: "100.00", spentLabel: "400.00", externalLabel: "-250.00", simpleLabel: "650.00" },
-    { expected: -10000, spent: -40000, pendingFedAdjustment: -25000, expectedLabel: "-100.00", spentLabel: "-400.00", externalLabel: "-250.00", simpleLabel: "-150.00" },
-    { expected: 0, spent: 0, pendingFedAdjustment: 0, expectedLabel: "0.00", spentLabel: "0.00", externalLabel: "0.00", simpleLabel: "0.00" },
-  ])("exposes signed expected and net spending breakdown: $spentLabel", async ({ expectedLabel, spentLabel, externalLabel, simpleLabel, ...props }) => {
+    { capacity: 90000, spent: 40000, pendingFedAdjustment: 25000, capacityLabel: "900.00", spentLabel: "400.00", externalLabel: "250.00", simpleLabel: "150.00" },
+    { capacity: 10000, spent: 40000, pendingFedAdjustment: -25000, capacityLabel: "100.00", spentLabel: "400.00", externalLabel: "-250.00", simpleLabel: "650.00" },
+    { capacity: -10000, spent: -40000, pendingFedAdjustment: -25000, capacityLabel: "-100.00", spentLabel: "-400.00", externalLabel: "-250.00", simpleLabel: "-150.00" },
+    { capacity: 0, spent: 0, pendingFedAdjustment: 0, capacityLabel: "0.00", spentLabel: "0.00", externalLabel: "0.00", simpleLabel: "0.00" },
+  ])("exposes signed capacity and net spending breakdown: $spentLabel", async ({ capacityLabel, spentLabel, externalLabel, simpleLabel, ...props }) => {
     renderStatistics(props);
-    await userEvent.setup().click(screen.getByRole("button", { name: /Remaining expected,/ }));
-    expect(screen.getByRole("img", { name: `Expected ${expectedLabel}` })).toBeDefined();
+    await userEvent.setup().click(screen.getByRole("button", { name: props.capacity < 0 ? /Remaining repayment target,/ : /Remaining capacity,/ }));
+    expect(screen.getByRole("img", { name: `Capacity ${capacityLabel}` })).toBeDefined();
     expect(screen.getByRole("img", { name: `Spent ${spentLabel}: paid elsewhere ${externalLabel}, simple ${simpleLabel}` })).toBeDefined();
-  });
-
-  it.each([
-    { capacity: 4000, spent: 7000, donorFed: 6000, donorSpent: 4000, amount: "20.00", demand: "30.00", available: "20.00", uncovered: "10.00" },
-    { capacity: -3000, spent: 0, donorFed: 6000, donorSpent: 1000, amount: "30.00", demand: "30.00", available: "50.00", uncovered: "0.00" },
-    { capacity: 4000, spent: 1000, donorFed: 6000, donorSpent: 0, amount: "0.00", demand: "0.00", available: "60.00", uncovered: "0.00" },
-    { capacity: 4000, spent: 7000, donorFed: 1000, donorSpent: 6000, amount: "0.00", demand: "30.00", available: "0.00", uncovered: "30.00" },
-  ])("shows current coverage of $amount and explains settlement-time use", async ({ capacity, spent, donorFed, donorSpent, amount, demand, available, uncovered }) => {
-    mockPipesById.test_pipe_id = { ...mockPipesById.test_pipe_id, parentId: "root", capacity, spent, fed: 0, contingencyPipeId: "donor" };
-    mockPipesById.root = { id: "root" };
-    mockPipesById.donor = { id: "donor", parentId: "root", name: "Reserve", icon: "wallet-outline", fed: donorFed, spent: donorSpent, capacity: 6000 };
-    renderStatistics({ spent });
-    const pill = screen.getByRole("button", { name: `Possible coverage, ${amount}, estimated` });
-    expect(pill.textContent).toBe(`${amount} ?`);
-    expect(within(pill).getByTestId("icon").getAttribute("data-color")).toBe(colors.warningSoft);
-    await userEvent.setup().click(pill);
-    expect(screen.getByLabelText(`Above capacity, ${demand}`)).toBeDefined();
-    expect(screen.getByLabelText(`Reserve funding, ${available}`)).toBeDefined();
-    expect(within(screen.getByLabelText(`Reserve funding, ${available}`)).getByTestId("icon").getAttribute("data-name")).toBe("wallet-outline");
-    expect(screen.getByText("check donor pipe details for current breakdown")).toBeDefined();
-    expect(screen.getByLabelText(`Possible coverage, ${amount}`)).toBeDefined();
-    expect(screen.getByLabelText(`Carried-forward debt, ${uncovered}`)).toBeDefined();
-    expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.queryByText("Still uncovered")).toBeNull();
-    expect(screen.getByText("Uncovered amount before any update.")).toBeDefined();
-    expect(screen.getByText("Estimate · Funding is not reserved")).toBeDefined();
-    expect(screen.getByText(/Applied at settlement/)).toBeDefined();
-  });
-
-  it("updates the estimate with donor balances and hides it when the donor becomes ineligible", () => {
-    mockPipesById.test_pipe_id = { ...mockPipesById.test_pipe_id, parentId: "root", capacity: 4000, spent: 7000, fed: 0, contingencyPipeId: "donor" };
-    mockPipesById.root = { id: "root" };
-    mockPipesById.donor = { id: "donor", parentId: "root", name: "Reserve", icon: "wallet", fed: 6000, spent: 4000, capacity: 6000 };
-    const { rerender } = renderStatistics();
-    expect(screen.getByRole("button", { name: "Possible coverage, 20.00, estimated" })).toBeTruthy();
-    mockPipesById.donor.spent = 6000;
-    rerender(<StatisticsRow {...baseProps} now={Date.now()} />);
-    expect(screen.getByRole("button", { name: "Possible coverage, 0.00, estimated" })).toBeTruthy();
-    mockPipesById.donor.deletionJobId = "deletion";
-    rerender(<StatisticsRow {...baseProps} now={Date.now()} />);
-    expect(screen.queryByRole("button", { name: /Possible coverage/ })).toBeNull();
   });
 
   it("does not show coverage without a selected donor", () => {
@@ -150,84 +86,9 @@ describe("StatisticsRow", () => {
     expect(screen.queryByRole("button", { name: /Possible coverage/ })).toBeNull();
   });
 
-  it.each([
-    { fed: 6000, spent: 4000, sourceSpent: 7000, amount: "20.00", allocation: "10.00", available: "20.00", left: "0.00" },
-    { fed: 10000, spent: 0, sourceSpent: 5500, amount: "30.00", allocation: "15.00", available: "100.00", left: "70.00" },
-    { fed: 6000, spent: 6000, sourceSpent: 7000, amount: "0.00", allocation: null, available: "0.00", left: "0.00" },
-    { fed: 6000, spent: 0, sourceSpent: 3000, amount: "0.00", allocation: null, available: "60.00", left: "60.00" },
-  ])("shows donor coverage of $amount without counting shared funding twice", async ({ fed, spent, sourceSpent, amount, allocation, available, left }) => {
-    mockPipesById.test_pipe_id = { ...mockPipesById.test_pipe_id, parentId: "root", fed, spent, capacity: 6000 };
-    mockPipesById.root = { id: "root" };
-    mockPipesById.groceries = { id: "groceries", parentId: "root", name: "Groceries", capacity: 4000, spent: sourceSpent, fed: 4000, contingencyPipeId: "test_pipe_id" };
-    mockPipesById.rent = { id: "rent", parentId: "root", name: "Rent", capacity: 4000, spent: sourceSpent, fed: 4000, contingencyPipeId: "test_pipe_id" };
-    mockPipesById.transport = { id: "transport", parentId: "root", name: "Transport", capacity: 4000, spent: 1000, fed: 4000, contingencyPipeId: "test_pipe_id" };
-    // An instant-settlement source's stale selection must not increase the estimate.
-    mockPipesById.instant = { id: "instant", parentId: "root", name: "Instant", capacity: 0, spent: 10000, fed: 0, rule: "instant_settlement", contingencyPipeId: "test_pipe_id" };
-    renderStatistics({ fed, spent });
-    const pill = screen.getByRole("button", { name: `Possible coverage provided, ${amount}, estimated` });
-    expect(pill.textContent).toBe(`${amount} ?`);
-    expect(within(pill).getByTestId("icon").getAttribute("data-color")).toBe(colors.warningSoft);
-    await userEvent.setup().click(pill);
-    expect(screen.getByLabelText(`Available funding, ${available}`)).toBeDefined();
-    expect(screen.getByLabelText(`Possible coverage, ${amount}`)).toBeDefined();
-    expect(screen.getByLabelText(`Funding left if applied, ${left}`)).toBeDefined();
-    if (allocation) {
-      expect(screen.getByLabelText(`Groceries, ${allocation}`)).toBeDefined();
-      expect(screen.getByLabelText(`Rent, ${allocation}`)).toBeDefined();
-    } else {
-      expect(screen.queryByText("Groceries")).toBeNull();
-      expect(screen.queryByText("Rent")).toBeNull();
-      expect(screen.getByText("No pipes could receive coverage right now.")).toBeDefined();
-    }
-    expect(screen.queryByText("Transport")).toBeNull();
-    expect(screen.queryByText("Instant")).toBeNull();
-    expect(screen.getByText("Estimate · Funding is not reserved")).toBeDefined();
-    expect(screen.getByText(/Applied at settlement/)).toBeDefined();
-  });
-
-  it("updates donor coverage with source debt and hides it during tree freezes or after the last selection is cleared", () => {
-    mockPipesById.test_pipe_id = { ...mockPipesById.test_pipe_id, parentId: "root", fed: 6000, spent: 0, capacity: 6000 };
-    mockPipesById.root = { id: "root" };
-    mockPipesById.source = { id: "source", parentId: "root", name: "Groceries", capacity: -3000, spent: 0, fed: 0, contingencyPipeId: "test_pipe_id" };
-    mockPipesById.sibling = { id: "sibling", parentId: "root" };
-    const { rerender } = renderStatistics();
-    expect(screen.getByRole("button", { name: "Possible coverage provided, 30.00, estimated" })).toBeTruthy();
-    mockPipesById.source.capacity = -5000;
-    rerender(<StatisticsRow {...baseProps} now={Date.now()} />);
-    expect(screen.getByRole("button", { name: "Possible coverage provided, 50.00, estimated" })).toBeTruthy();
-    mockPipesById.sibling.deletionJobId = "deletion";
-    rerender(<StatisticsRow {...baseProps} now={Date.now()} />);
-    expect(screen.queryByRole("button", { name: /Possible coverage provided/ })).toBeNull();
-    delete mockPipesById.sibling.deletionJobId;
-    rerender(<StatisticsRow {...baseProps} now={Date.now()} />);
-    expect(screen.getByRole("button", { name: "Possible coverage provided, 50.00, estimated" })).toBeTruthy();
-    delete mockPipesById.source.contingencyPipeId;
-    rerender(<StatisticsRow {...baseProps} now={Date.now()} />);
-    expect(screen.queryByRole("button", { name: /Possible coverage provided/ })).toBeNull();
-  });
-
-  it("hides coverage during sibling deletion, restores it afterward, and ignores freezes in other trees", () => {
-    mockPipesById.test_pipe_id = { ...mockPipesById.test_pipe_id, parentId: "root", capacity: 4000, spent: 7000, fed: 0, contingencyPipeId: "donor" };
-    mockPipesById.root = { id: "root" };
-    mockPipesById.donor = { id: "donor", parentId: "root", name: "Reserve", icon: "wallet", fed: 6000, spent: 4000, capacity: 6000 };
-    mockPipesById.sibling = { id: "sibling", parentId: "root" };
-    mockPipesById.deleting = { id: "deleting", parentId: "sibling", deletionJobId: "deletion" };
-    const { rerender } = renderStatistics();
-    expect(screen.queryByRole("button", { name: /Possible coverage/ })).toBeNull();
-
-    delete mockPipesById.deleting.deletionJobId;
-    rerender(<StatisticsRow {...baseProps} now={Date.now()} />);
-    expect(screen.getByRole("button", { name: "Possible coverage, 20.00, estimated" })).toBeTruthy();
-
-    mockPipesById.otherRoot = { id: "otherRoot" };
-    mockPipesById.otherDeleting = { id: "otherDeleting", parentId: "otherRoot", deletionJobId: "otherDeletion" };
-    rerender(<StatisticsRow {...baseProps} now={Date.now()} />);
-    expect(screen.getByRole("button", { name: "Possible coverage, 20.00, estimated" })).toBeTruthy();
-  });
-
-  it("shows a negative remaining expected amount after exceeding the target", () => {
+  it("shows a negative remaining capacity amount after exceeding the target", () => {
     renderStatistics({ spent: 100000 });
-    expect(screen.getByRole("button", { name: "Remaining expected, -100.00" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Remaining capacity, -100.00" })).toBeDefined();
   });
 
   it("calculates StMpD over elapsed days and explains its denominator", () => {
@@ -245,9 +106,9 @@ describe("StatisticsRow", () => {
         "An average of 30.00 was spent per day over 15 days this month."),
     ).toBeDefined();
     expect(screen.getByText((_, element) => element?.textContent ===
-      "If maintained, you would spend 930.00 by the end of the month.")).toBeDefined();
+      "Projected net spending for the month is 930.00.")).toBeDefined();
     expect(screen.getByText((_, element) => element?.textContent ===
-      "This would set you above your expected spend goal by 30.00.")).toBeDefined();
+      "You would finish 30.00 above capacity.")).toBeDefined();
   });
 
   it("updates daily spending from the screen's clock without sampling render time", () => {
@@ -261,15 +122,15 @@ describe("StatisticsRow", () => {
   });
 
   it.each([
-    { monthlySpent: 200000, expected: 310000, projection: "3,100.00", outcome: "Leaving you with 0.00 leftover." },
-    { monthlySpent: 200000, expected: 309999, projection: "3,100.00", outcome: "This would set you above your expected spend goal by 0.01." },
-    { monthlySpent: 100000, expected: 310000, projection: "1,550.00", outcome: "Leaving you with 1,550.00 leftover." },
-    { monthlySpent: -20000, expected: 0, projection: "-310.00", outcome: "Leaving you with 310.00 leftover." },
-  ])("explains the projected outcome for $monthlySpent cents against $expected cents", ({ projection, outcome, ...props }) => {
+    { monthlySpent: 200000, capacity: 310000, projection: "3,100.00", outcome: "You would finish exactly at capacity." },
+    { monthlySpent: 200000, capacity: 309999, projection: "3,100.00", outcome: "You would finish 0.01 above capacity." },
+    { monthlySpent: 100000, capacity: 310000, projection: "1,550.00", outcome: "You would finish 1,550.00 below capacity." },
+    { monthlySpent: -20000, capacity: 10000, projection: "-310.00", outcome: "You would finish 410.00 below capacity." },
+  ])("explains the projected outcome for $monthlySpent cents against $capacity cents", ({ projection, outcome, ...props }) => {
     renderStatistics({ ...props, now: Date.UTC(2026, 6, 20, 12) });
     fireEvent.click(screen.getByRole("button", { name: /Spent this month per day,/ }));
     expect(screen.getByText((_, element) => element?.textContent ===
-      `If maintained, you would spend ${projection} by the end of the month.`)).toBeDefined();
+      `Projected net spending for the month is ${projection}.`)).toBeDefined();
     expect(screen.getByText((_, element) => element?.textContent === outcome)).toBeDefined();
     if (props.monthlySpent < 0) {
       expect(screen.getByText((_, element) => element?.textContent ===
@@ -281,7 +142,48 @@ describe("StatisticsRow", () => {
     renderStatistics({ monthlySpent: undefined });
     fireEvent.click(screen.getByRole("button", { name: "Spent this month per day, Loading" }));
     expect(screen.getByText("Loading monthly spending…")).toBeDefined();
-    expect(screen.queryByText(/If maintained/)).toBeNull();
+    expect(screen.queryByText(/Projected net spending/)).toBeNull();
+  });
+
+  it.each([
+    { monthlySpent: -10000, progress: "-50.00", today: "50.00 behind", forecast: "100.00 short of" },
+    { monthlySpent: -15000, progress: "0.00", today: "on target", forecast: "exactly at" },
+    { monthlySpent: -20000, progress: "50.00", today: "50.00 ahead", forecast: "100.00 beyond" },
+  ])("compares monthly spending of $monthlySpent with the repayment target", ({
+    monthlySpent, progress, today, forecast,
+  }) => {
+    renderStatistics({ capacity: -30000, spent: -5000, monthlySpent, now: Date.UTC(2026, 5, 15) });
+    fireEvent.click(screen.getByRole("button", { name: "Remaining repayment target, -250.00" }));
+    expect(screen.getByTestId("popover").textContent).toContain("250.00 short of the repayment target");
+    fireEvent.click(screen.getByRole("button", { name: `Repayment progress, ${progress}` }));
+    const details = screen.getByTestId("popover").textContent;
+    expect(details).toContain("10.00 per day");
+    expect(details).toContain("150.00 through today");
+    expect(details).toContain(today);
+    expect(details).toContain("Transfers and funding are excluded");
+    expect(details).not.toContain("Avoid further spending");
+    fireEvent.click(screen.getByRole("button", { name: /Daily net spending,/ }));
+    expect(screen.getByTestId("popover").textContent).toContain(`${forecast} the repayment target`);
+  });
+
+  it.each([
+    { monthlySpent: -500, direction: "behind" },
+    { monthlySpent: -501, direction: "ahead" },
+  ])("shows the direction of a half-cent repayment gap ($direction)", ({ monthlySpent, direction }) => {
+    renderStatistics({ capacity: -1001, monthlySpent, now: Date.UTC(2026, 5, 15) });
+    const chip = screen.getByRole("button", { name: /Repayment progress,/ });
+    fireEvent.click(chip);
+    expect(screen.getByTestId("popover").textContent).toContain(`less than 0.01 ${direction}`);
+    expect(chip.textContent).toBe(`<0.01 ${direction}`);
+  });
+
+  it("explains the signed monthly difference at zero capacity without spending advice", () => {
+    renderStatistics({ capacity: 0, monthlySpent: -20000, now: Date.UTC(2026, 6, 20) });
+    fireEvent.click(screen.getByRole("button", { name: "Refunds minus expenses, 200.00" }));
+    expect(screen.getByTestId("popover").textContent).toContain("zero capacity");
+    fireEvent.click(screen.getByRole("button", { name: /Daily net spending,/ }));
+    expect(screen.getByTestId("popover").textContent).toContain("Projected net spending for the month is -310.00.");
+    expect(screen.getByTestId("popover").textContent).not.toMatch(/allowance|repayment|leftover/);
   });
 
   it("calculates and explains accumulated spend through today", () => {
@@ -290,10 +192,10 @@ describe("StatisticsRow", () => {
     renderStatistics({ spent: 0 });
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Accumulated spend this month, 50.00" }),
+      screen.getByRole("button", { name: "Accumulated allowance, 50.00" }),
     );
     for (const sentence of [
-      "This month’s expected spending is 900.00, or 30.00 per day.",
+      "A capacity of 900.00 gives you 30.00 per day this month.",
       "Adding up to today, that gives you an allowance of 450.00.",
       "You’ve spent 400.00 this month, leaving an accumulated allowance of 50.00.",
     ]) {
@@ -304,7 +206,7 @@ describe("StatisticsRow", () => {
 
   it("keeps accumulated allowance loading until the monthly spending total is ready", () => {
     renderStatistics({ monthlySpent: undefined });
-    fireEvent.click(screen.getByRole("button", { name: "Accumulated spend this month, Loading" }));
+    fireEvent.click(screen.getByRole("button", { name: "Accumulated allowance, Loading" }));
     expect(screen.getByText("Loading monthly spending…")).toBeDefined();
     expect(screen.queryByText(/accumulated allowance|positive again|Avoid further spending/)).toBeNull();
   });
@@ -316,7 +218,7 @@ describe("StatisticsRow", () => {
     { monthlySpent: undefined, amount: "Loading", color: colors.text },
   ])("colors the accumulated spend chip for $amount", ({ monthlySpent, amount, color }) => {
     renderStatistics({ monthlySpent, now: Date.UTC(2026, 5, 15, 12) });
-    const chip = screen.getByRole("button", { name: `Accumulated spend this month, ${amount}` });
+    const chip = screen.getByRole("button", { name: `Accumulated allowance, ${amount}` });
     expect(within(chip).getByTestId("icon").getAttribute("data-color")).toBe(color);
   });
 
@@ -327,7 +229,7 @@ describe("StatisticsRow", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Accumulated spend this month, -50.00",
+        name: "Accumulated allowance, -50.00",
       }),
     );
     expect(
@@ -342,7 +244,7 @@ describe("StatisticsRow", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Accumulated spend this month, -550.00",
+        name: "Accumulated allowance, -550.00",
       }),
     );
     expect(
@@ -354,20 +256,20 @@ describe("StatisticsRow", () => {
   });
 
   it.each([
-    { now: "2026-07-01T00:30:00Z", expected: 31000, monthlySpent: 0, amount: "10.00", recovery: null },
-    { now: "2028-02-29T23:30:00Z", expected: 29000, monthlySpent: 0, amount: "290.00", recovery: null },
-    { now: "2026-06-15T12:00:00Z", expected: 100, monthlySpent: 0, amount: "0.50", recovery: null },
-    { now: "2026-06-15T12:00:00Z", expected: 90000, monthlySpent: -1000, amount: "460.00", recovery: null },
-    { now: "2026-06-15T12:00:00Z", expected: 90000, monthlySpent: 45000, amount: "0.00", recovery: null },
-    { now: "2026-06-15T12:00:00Z", expected: 90000, monthlySpent: 48000, amount: "-30.00", recovery: "2 days" },
-    { now: "2026-06-29T12:00:00Z", expected: 90000, monthlySpent: 89000, amount: "-20.00", recovery: "1 day" },
-    { now: "2026-06-29T12:00:00Z", expected: 90000, monthlySpent: 90000, amount: "-30.00", recovery: "never" },
-    { now: "2026-06-30T12:00:00Z", expected: 90000, monthlySpent: 90001, amount: "-0.01", recovery: "never" },
-    { now: "2026-06-15T12:00:00Z", expected: 0, monthlySpent: 1, amount: "-0.01", recovery: "never" },
-    { now: "2026-06-15T12:00:00Z", expected: 0, monthlySpent: 0, amount: "0.00", recovery: null },
+    { now: "2026-07-01T00:30:00Z", capacity: 31000, monthlySpent: 0, amount: "10.00", recovery: null },
+    { now: "2028-02-29T23:30:00Z", capacity: 29000, monthlySpent: 0, amount: "290.00", recovery: null },
+    { now: "2026-06-15T12:00:00Z", capacity: 100, monthlySpent: 0, amount: "0.50", recovery: null },
+    { now: "2026-06-15T12:00:00Z", capacity: 90000, monthlySpent: -1000, amount: "460.00", recovery: null },
+    { now: "2026-06-15T12:00:00Z", capacity: 90000, monthlySpent: 45000, amount: "0.00", recovery: null },
+    { now: "2026-06-15T12:00:00Z", capacity: 90000, monthlySpent: 48000, amount: "-30.00", recovery: "2 days" },
+    { now: "2026-06-29T12:00:00Z", capacity: 90000, monthlySpent: 89000, amount: "-20.00", recovery: "1 day" },
+    { now: "2026-06-29T12:00:00Z", capacity: 90000, monthlySpent: 90000, amount: "-30.00", recovery: "never" },
+    { now: "2026-06-30T12:00:00Z", capacity: 90000, monthlySpent: 90001, amount: "-0.01", recovery: "never" },
+    { now: "2026-06-15T12:00:00Z", capacity: 0, monthlySpent: 1, amount: "-0.01", recovery: null },
+    { now: "2026-06-15T12:00:00Z", capacity: 0, monthlySpent: 0, amount: "0.00", recovery: null },
   ])("shows accumulated allowance $amount with recovery $recovery at $now", ({ now, amount, recovery, ...props }) => {
     renderStatistics({ ...props, spent: 123456, now: Date.parse(now) });
-    fireEvent.click(screen.getByRole("button", { name: `Accumulated spend this month, ${amount}` }));
+    fireEvent.click(screen.getByRole("button", { name: `${props.capacity === 0 ? "Refunds minus expenses" : "Accumulated allowance"}, ${amount}` }));
     if (recovery === "never") {
       expect(screen.getByText("You’ve used up this month’s allowance. Avoid further spending this month.")).toBeDefined();
       expect(screen.queryByText(/positive again/)).toBeNull();
@@ -385,7 +287,7 @@ describe("StatisticsRow", () => {
     renderStatistics();
 
     expect(
-      screen.getByRole("button", { name: "Remaining expected, 500.00" }),
+      screen.getByRole("button", { name: "Remaining capacity, 500.00" }),
     ).toBeDefined();
     expect(
       screen.getByRole("button", {
@@ -395,16 +297,16 @@ describe("StatisticsRow", () => {
     expect(screen.queryByText(/L2S:|StM:|StMpD:/)).toBeNull();
   });
 
-  it("hides boiler remaining expected and presents growth as a statistic", () => {
+  it("hides boiler remaining capacity and presents growth as a statistic", () => {
     renderStatistics({
       fed: 150000,
       spent: 0,
-      expected: 0,
+      capacity: 0,
       sourceType: "boiler",
       contributedFed: 100000,
     });
 
-    expect(screen.queryByRole("button", { name: /Remaining expected/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Remaining capacity/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Growth, +50%" })).toBeDefined();
     expect(screen.getByTestId("boiler-growth-chip").textContent).toBe("+50%");
   });
@@ -423,7 +325,7 @@ describe("StatisticsRow", () => {
       "Refunds were added and reduced this pipe’s spending, but actual funding was received somewhere else.",
     ],
   ])(
-    "keeps an external adjustment of %s out of remaining expected and explains it",
+    "keeps an external adjustment of %s out of remaining capacity and explains it",
     async (pendingFedAdjustment, displayValue, title, description) => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(2026, 9, 5, 12));
@@ -431,7 +333,7 @@ describe("StatisticsRow", () => {
       renderStatistics({ pendingFedAdjustment });
 
       expect(
-        screen.getByRole("button", { name: "Remaining expected, 500.00" }),
+        screen.getByRole("button", { name: "Remaining capacity, 500.00" }),
       ).toBeDefined();
       const adjustment = screen.getByRole("button", { name: `${title}, ${displayValue}` });
       expect(adjustment.textContent).toBe(displayValue);
@@ -490,27 +392,37 @@ describe("StatisticsRow", () => {
     expect(screen.getByRole("button", { name: "Growth, N/A" })).toBeDefined();
   });
 
+  it("keeps the active statistic open across capacity changes and respects dismissal", () => {
+    const now = Date.UTC(2026, 5, 15);
+    const { rerender } = renderStatistics({ now, capacity: -30000 });
+    fireEvent.click(screen.getByRole("button", { name: /Repayment progress,/ }));
+    expect(screen.getByTestId("popover").textContent).toContain("Repayment progress");
+
+    rerender(<StatisticsRow {...baseProps} now={now} />);
+    expect(screen.getByTestId("popover").textContent).toContain("Accumulated allowance");
+    fireEvent.click(screen.getByTestId("popover-backdrop"));
+    rerender(<StatisticsRow {...baseProps} now={now} capacity={-30000} />);
+    expect(screen.queryByTestId("popover")).toBeNull();
+  });
+
   it("closes a stat popover on backdrop tap", async () => {
     const user = userEvent.setup();
     renderStatistics();
     await user.click(
-      screen.getByRole("button", { name: "Remaining expected, 500.00" }),
+      screen.getByRole("button", { name: "Remaining capacity, 500.00" }),
     );
-    expect(screen.getByText(/Remaining expected:/)).toBeDefined();
+    expect(screen.getByText(/Remaining capacity:/)).toBeDefined();
     await user.click(screen.getByTestId("popover-backdrop"));
-    expect(screen.queryByText(/Remaining expected:/)).toBeNull();
+    expect(screen.queryByText(/Remaining capacity:/)).toBeNull();
   });
 
   it("renders days left for cron pipes and clamps past dates to zero", () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.UTC(2026, 6, 6, 12));
-    mockPipesById.test_pipe_id.rule = "cron";
-    mockPipesById.test_pipe_id.cronNextDate = Date.UTC(2026, 6, 13, 12);
-    const { rerender } = renderStatistics();
+    const { rerender } = renderStatistics({ rule: "cron", cronNextDate: Date.UTC(2026, 6, 13, 12) });
     expect(screen.getByText("7")).toBeDefined();
 
-    mockPipesById.test_pipe_id.cronNextDate = Date.UTC(2026, 6, 1, 12);
-    rerender(<StatisticsRow {...baseProps} now={Date.now()} />);
+    rerender(<StatisticsRow {...baseProps} now={Date.now()} rule="cron" cronNextDate={Date.UTC(2026, 6, 1, 12)} />);
     expect(screen.getByText("0")).toBeDefined();
   });
 
@@ -519,11 +431,9 @@ describe("StatisticsRow", () => {
     { rule: "self_destruct", days: 7, event: "self-destroy", date: "Jul 13, 2026" },
     { rule: "cron", days: 1, event: "reset", date: "Jul 7, 2026" },
     { rule: "self_destruct", days: 0, event: "self-destroy", date: "Jul 6, 2026" },
-  ])("explains the $rule event in $days days with its date", ({ rule, days, event, date }) => {
+  ] as const)("explains the $rule event in $days days with its date", ({ rule, days, event, date }) => {
     const now = new Date(2026, 6, 6, 12).getTime();
-    mockPipesById.test_pipe_id.rule = rule;
-    mockPipesById.test_pipe_id.cronNextDate = now + days * 86400000;
-    renderStatistics({ now });
+    renderStatistics({ now, rule, cronNextDate: now + days * 86400000 });
     fireEvent.click(screen.getByRole("button", { name: `Days left, ${days}` }));
     expect(screen.getByText(`This pipe will ${event} automatically in ${days} ${days === 1 ? "day" : "days"} (${date}).`)).toBeDefined();
   });

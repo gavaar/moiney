@@ -26,26 +26,21 @@ this is a projection, not an accounting write. Minimized tiles remain actual-onl
 [D008 execution](accounting.md#d008-rule-execution-and-cap-update) owns rule
 settlement; this section owns derived pipe-detail statistics.
 
-`expected` shows the monthly spending target from the next rule configuration.
-A leaf uses `capUpdateValue`, falling back to current `capacity`. Daily, monthly,
-and yearly cron values normalize to monthly integer cents using the current
-month and cron interval, rounding fractional cents to the nearest cent. A pipe
-with children sums its descendant leaves' normalized targets. This does not
-calculate post-rule capacity or include prior cycle leftover fed.
+Pipe details use the selected pipe's signed [subtree capacity](accounting.md#pipe-balances-and-subtree-totals)
+directly, including any carry-over. A scheduled capacity update affects the target
+only once applied. A six-month budget therefore shows its full current capacity
+even when the next update adds just one month's funding.
 
-Pipe detail bars show fed, expected when nonzero, contributed principal for
-boilers when nonzero, and spent unless the rule settles instantly. Operational
-capacity is not shown as a bar. The non-boiler "Remaining expected" statistic
-is `expected - spent`: it compares the monthly target to spending tracked since
-the last settlement, not to available liquidity or historical carry-over
-capacity. Its popover compares expected and spent on one signed scale, splitting
-spent into net pending external adjustment and `spent - pendingFedAdjustment`,
-not historical gross transaction categories. It also shows funding left as
+Detail bars show fed, capacity (including zero), nonzero boiler contributions,
+and spent on one scale. Only an instant-settlement leaf with zero tracked
+spending and no projected coverage hides the spent row.
+
+The non-boiler remaining amount is `capacity - spent` using tracked balances.
+For negative capacity this is the signed gap against the repayment target.
+The popover compares capacity and spent on one signed scale, splitting spent
+into the pending external adjustment and `spent - pendingFedAdjustment`.
+It also shows the settlement balance before coverage or redistribution as
 `fed - spent + (pendingFedAdjustment ?? 0)`, using shortfall wording when negative.
-This is the current settlement baseline before any contingency coverage or
-scheduled redistribution, not current-cycle liquidity. Pipes without a cap update
-still use current capacity as their expected fallback. Boilers omit this statistic under the
-[boiler exception](accounting.md#d015-boiler-feed-pipes).
 
 Average daily spending uses net logical spending from the shared live monthly
 report, not the settlement-tracked `spent` balance. It includes the selected pipe,
@@ -55,24 +50,27 @@ report; today counts as a full elapsed day. The card remains loading until the
 monthly totals and deletion scope are complete, rather than displaying partial
 totals as zero. Refunds can make the average negative. The month-end projection
 adds remaining days at the unrounded daily average and rounds the final result
-to integer cents. It compares against the same `expected` as the bars: at or
-below is primary-dark; strictly above is error-dark with an above-goal warning.
-The detail quantifies the projected overage in error or the unused expected
-amount in primary, including zero leftover when exactly on target.
-This is a spending-pace comparison, not available funding.
+to integer cents. The projection compares net spending with signed capacity.
+A projection above capacity indicates overspending on a budget or a shortfall
+against a repayment target.
 
-Accumulated spendable value through today is
-`expected / daysInMonth * currentDay - monthlySpent`, using the same complete
-live monthly total and inclusive UTC calendar as average daily spending, not the
-settlement-tracked balance. It remains loading until that total is ready. Details
-show the monthly target, daily allowance, allowance accrued through today, net
-monthly spending, and remaining accumulated allowance. Calculations are rounded
-only at the integer-cent formatting boundary. If negative and daily expected is
-positive, detail states how many whole days the precise value needs to become
-strictly positive, assuming no further spending. If that exceeds days remaining in the month, or daily expected cannot
-increase it, detail advises against further spending from that pipe this month.
-The separate L2S and external settlement presentation is defined by
-[D012](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending).
+The signed difference through today is
+`capacity * currentDay / daysInMonth - monthlySpent`. It uses the same complete
+live monthly total and inclusive UTC calendar as average daily spending.
+Fractional cents are retained until display.
+
+- Positive capacity gives a daily allowance. A negative difference shows the
+  number of days until it becomes strictly positive with no further spending,
+  or an exhausted allowance if it cannot recover this month.
+- Negative capacity gives a daily repayment target. A positive difference means
+  ahead of target and a negative one means behind. Progress compares net
+  expenses and refunds with the target. It excludes transfers and funding,
+  so it cannot establish actual debt repaid.
+- Zero capacity shows refunds minus expenses, without repayment or allowance
+  guidance.
+
+See [external settlement adjustments](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending)
+for their effect on funding.
 
 ## D016: Monthly Spending Statistics
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render as renderComponent, screen, waitFor, within } from "@testing-library/react";
 import { useState, type ComponentProps, type ComponentPropsWithRef, type ReactNode } from "react";
 import { Keyboard, TextInput, type KeyboardEvent, type LayoutChangeEvent, type ScrollViewProps } from "react-native";
+import { colors } from "@/lib/styles";
 import { ModalShell } from "@ui/Modal";
 import { ConfirmModalProvider } from "@ui/ConfirmModal";
 import userEvent from "@testing-library/user-event";
@@ -97,7 +98,7 @@ vi.mock("@features/pipes/components/PipesList", () => ({
 }));
 vi.mock("@ui/Icon", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@ui/Icon")>()),
-  Icon: ({ name, testID }: any) => <span data-testid={testID ?? "icon"} data-name={name} />,
+  Icon: ({ name, testID, color }: any) => <span data-testid={testID ?? "icon"} data-name={name} data-color={color} />,
 }));
 
 const mockShowAlert = { success: vi.fn(), error: vi.fn() };
@@ -352,11 +353,11 @@ describe("InnerPipesScreen", () => {
     expect(screen.getByDisplayValue("today")).toBe(repeat);
   });
 
-  it("uses the shared monthly report for the daily card without changing settlement statistics", () => {
+  it("uses the live monthly report for pace and full capacity for a six-month rule", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 6, 15, 12));
     try {
-      const pipe = { ...childPipe1, spent: 0 };
+      const pipe = { ...childPipe1, spent: 0, rule: "cron", capUpdateValue: 60000, cronInterval: { interval: 6, unit: "months" } };
       mockMonthlySpending = [{ pipeId: pipe.id, netSpendingCents: 45000 }];
       mockUsePipeSelection.mockReturnValue({
         ...baseMock,
@@ -367,7 +368,8 @@ describe("InnerPipesScreen", () => {
       });
       render(<InnerPipesScreen />);
       expect(screen.getByRole("button", { name: "Spent this month per day, 30.00" })).toBeDefined();
-      expect(screen.getByRole("button", { name: "Remaining expected, 1,000.00" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Remaining capacity, 1,000.00" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Accumulated allowance, 33.87" })).toBeDefined();
     } finally {
       vi.useRealTimers();
     }
@@ -423,7 +425,7 @@ describe("InnerPipesScreen", () => {
     render(<InnerPipesScreen />);
     expect(screen.getByTestId("bar-fed-fill")).toBeDefined();
     expect(screen.getByTestId("bar-spent-fill")).toBeDefined();
-    expect(screen.queryByTestId("bar-capacity-fill")).toBeNull();
+    expect(screen.getByTestId("bar-capacity-fill")).toBeDefined();
   });
 
   it("uses the same shared donor estimate in the spent bar and the coverage pill", () => {
@@ -476,7 +478,7 @@ describe("InnerPipesScreen", () => {
     );
   });
 
-  it("uses a child's cap update for the selected parent's expected value", () => {
+  it("shows the aggregated parent capacity independently of a child’s cap update", () => {
     const childrenByParent = new Map();
     childrenByParent.set("parent", [
       {
@@ -498,6 +500,7 @@ describe("InnerPipesScreen", () => {
         id: "parent",
         name: "Parent",
         icon: "pipe",
+        rule: "instant_settlement",
         capacity: 36000,
         fed: 0,
         spent: 0,
@@ -508,8 +511,10 @@ describe("InnerPipesScreen", () => {
 
     render(<InnerPipesScreen />);
 
-    const expectedRow = screen.getByText("expected").parentElement!;
-    expect(within(expectedRow).getByText("120.00")).toBeDefined();
+    expect(screen.getByTestId("bar-spent-fill")).toBeDefined();
+    const capacityRow = screen.getByText("capacity").parentElement!;
+    expect(within(capacityRow).getByText("360.00")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Remaining capacity, 360.00" })).toBeDefined();
   });
 
   it("hides the spent bar when the selected pipe rule is instant_settlement", () => {
@@ -530,7 +535,7 @@ describe("InnerPipesScreen", () => {
     render(<InnerPipesScreen />);
     expect(screen.queryByTestId("bar-spent-fill")).toBeNull();
     expect(screen.getByTestId("bar-fed-fill")).toBeDefined();
-    expect(screen.queryByTestId("bar-capacity-fill")).toBeNull();
+    expect(screen.getByTestId("bar-capacity-fill")).toBeDefined();
   });
 
   it("renders statistics row", () => {
@@ -541,7 +546,7 @@ describe("InnerPipesScreen", () => {
     });
     render(<InnerPipesScreen />);
     expect(
-      screen.getByRole("button", { name: "Remaining expected, 0.00" }),
+      screen.getByRole("button", { name: "Remaining capacity, 0.00" }),
     ).toBeDefined();
   });
 
@@ -652,5 +657,133 @@ describe("InnerPipesScreen", () => {
 
     render(<InnerPipesScreen />);
     expect(screen.queryByTestId("spent-form")).toBeNull();
+  });
+});
+
+describe("Pipe detail coverage", () => {
+  const root = { ...childPipe1, id: "root", name: "Main" };
+  const sibling = { ...childPipe1, id: "sibling", parentId: root.id };
+  const donor = { ...sibling, id: "donor", name: "Reserve", icon: "wallet-outline", fed: 6000, spent: 4000, capacity: 6000 };
+  const source = { ...sibling, id: "source", name: "Groceries", capacity: 4000, spent: 7000, fed: 0, contingencyPipeId: donor.id };
+
+  type TestPipe = typeof childPipe1 & {
+    parentId?: string;
+    contingencyPipeId?: string;
+    deletionJobId?: string;
+    rule?: string;
+  };
+
+  function renderCoverage(selectedPipe: TestPipe, ...others: TestPipe[]) {
+    function select(pipes: TestPipe[]) {
+      const allPipes = [root, selectedPipe, ...pipes];
+      mockUsePipeSelection.mockReturnValue({
+        ...baseMock,
+        selectedPipePath: [root.id, selectedPipe.id],
+        selectedPipe,
+        allPipes,
+        pipesById: Object.fromEntries(allPipes.map(pipe => [pipe.id, pipe])),
+      });
+    }
+    select(others);
+    const { rerender } = render(<InnerPipesScreen />);
+    return (...pipes: TestPipe[]) => {
+      select(pipes);
+      rerender(<InnerPipesScreen />);
+    };
+  }
+
+  it.each([
+    { capacity: 4000, spent: 7000, donorFed: 6000, donorSpent: 4000, amount: "20.00", demand: "30.00", available: "20.00", uncovered: "10.00" },
+    { capacity: -3000, spent: 0, donorFed: 6000, donorSpent: 1000, amount: "30.00", demand: "30.00", available: "50.00", uncovered: "0.00" },
+    { capacity: 4000, spent: 1000, donorFed: 6000, donorSpent: 0, amount: "0.00", demand: "0.00", available: "60.00", uncovered: "0.00" },
+    { capacity: 4000, spent: 7000, donorFed: 1000, donorSpent: 6000, amount: "0.00", demand: "30.00", available: "0.00", uncovered: "30.00" },
+  ])("shows current coverage of $amount and explains settlement-time use", async ({ capacity, spent, donorFed, donorSpent, amount, demand, available, uncovered }) => {
+    renderCoverage({ ...source, capacity, spent }, { ...donor, fed: donorFed, spent: donorSpent });
+    const pill = screen.getByRole("button", { name: `Possible coverage, ${amount}, estimated` });
+    expect(pill.textContent).toBe(`${amount} ?`);
+    expect(within(pill).getByTestId("icon").getAttribute("data-color")).toBe(colors.warningSoft);
+    await userEvent.setup().click(pill);
+    expect(screen.getByLabelText(`Above capacity, ${demand}`)).toBeDefined();
+    expect(screen.getByLabelText(`Reserve funding, ${available}`)).toBeDefined();
+    expect(within(screen.getByLabelText(`Reserve funding, ${available}`)).getByTestId("icon").getAttribute("data-name")).toBe("wallet-outline");
+    expect(screen.getByText("check donor pipe details for current breakdown")).toBeDefined();
+    expect(screen.getByLabelText(`Possible coverage, ${amount}`)).toBeDefined();
+    expect(screen.getByLabelText(`Carried-forward debt, ${uncovered}`)).toBeDefined();
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByText("Still uncovered")).toBeNull();
+    expect(screen.getByText("Uncovered amount before any update.")).toBeDefined();
+    expect(screen.getByText("Estimate · Funding is not reserved")).toBeDefined();
+    expect(screen.getByText(/Applied at settlement/)).toBeDefined();
+  });
+
+  it("updates the estimate with donor balances and hides it when the donor becomes ineligible", () => {
+    const update = renderCoverage(source, donor);
+    expect(screen.getByRole("button", { name: "Possible coverage, 20.00, estimated" })).toBeTruthy();
+    update({ ...donor, spent: 6000 });
+    expect(screen.getByRole("button", { name: "Possible coverage, 0.00, estimated" })).toBeTruthy();
+    update({ ...donor, spent: 6000, deletionJobId: "deletion" });
+    expect(screen.queryByRole("button", { name: /Possible coverage/ })).toBeNull();
+  });
+
+  it.each([
+    { fed: 6000, spent: 4000, sourceSpent: 7000, amount: "20.00", allocation: "10.00", available: "20.00", left: "0.00" },
+    { fed: 10000, spent: 0, sourceSpent: 5500, amount: "30.00", allocation: "15.00", available: "100.00", left: "70.00" },
+    { fed: 6000, spent: 6000, sourceSpent: 7000, amount: "0.00", allocation: null, available: "0.00", left: "0.00" },
+    { fed: 6000, spent: 0, sourceSpent: 3000, amount: "0.00", allocation: null, available: "60.00", left: "60.00" },
+  ])("shows donor coverage of $amount without counting shared funding twice", async ({ fed, spent, sourceSpent, amount, allocation, available, left }) => {
+    renderCoverage(
+      { ...donor, fed, spent },
+      { ...source, spent: sourceSpent },
+      { ...source, id: "rent", name: "Rent", spent: sourceSpent },
+      { ...source, id: "transport", name: "Transport", spent: 1000 },
+      // An instant-settlement source's stale selection must not increase the estimate.
+      { ...source, id: "instant", name: "Instant", capacity: 0, spent: 10000, rule: "instant_settlement" },
+    );
+    const pill = screen.getByRole("button", { name: `Possible coverage provided, ${amount}, estimated` });
+    expect(pill.textContent).toBe(`${amount} ?`);
+    expect(within(pill).getByTestId("icon").getAttribute("data-color")).toBe(colors.warningSoft);
+    await userEvent.setup().click(pill);
+    expect(screen.getByLabelText(`Available funding, ${available}`)).toBeDefined();
+    expect(screen.getByLabelText(`Possible coverage, ${amount}`)).toBeDefined();
+    expect(screen.getByLabelText(`Funding left if applied, ${left}`)).toBeDefined();
+    if (allocation) {
+      expect(screen.getByLabelText(`Groceries, ${allocation}`)).toBeDefined();
+      expect(screen.getByLabelText(`Rent, ${allocation}`)).toBeDefined();
+    } else {
+      expect(screen.queryByText("Groceries")).toBeNull();
+      expect(screen.queryByText("Rent")).toBeNull();
+      expect(screen.getByText("No pipes could receive coverage right now.")).toBeDefined();
+    }
+    expect(screen.queryByText("Transport")).toBeNull();
+    expect(screen.queryByText("Instant")).toBeNull();
+    expect(screen.getByText("Estimate · Funding is not reserved")).toBeDefined();
+    expect(screen.getByText(/Applied at settlement/)).toBeDefined();
+  });
+
+  it("updates donor coverage with source debt and hides it during tree freezes or after the last selection is cleared", () => {
+    const debt = { ...source, capacity: -3000, spent: 0 };
+    const update = renderCoverage({ ...donor, spent: 0 }, debt, sibling);
+    expect(screen.getByRole("button", { name: "Possible coverage provided, 30.00, estimated" })).toBeTruthy();
+    const moreDebt = { ...debt, capacity: -5000 };
+    update(moreDebt, sibling);
+    expect(screen.getByRole("button", { name: "Possible coverage provided, 50.00, estimated" })).toBeTruthy();
+    update(moreDebt, { ...sibling, deletionJobId: "deletion" });
+    expect(screen.queryByRole("button", { name: /Possible coverage provided/ })).toBeNull();
+    update(moreDebt, sibling);
+    expect(screen.getByRole("button", { name: "Possible coverage provided, 50.00, estimated" })).toBeTruthy();
+    update({ ...moreDebt, contingencyPipeId: undefined }, sibling);
+    expect(screen.queryByRole("button", { name: /Possible coverage provided/ })).toBeNull();
+  });
+
+  it("hides coverage during sibling deletion, restores it afterward, and ignores freezes in other trees", () => {
+    const deleting = { ...source, id: "deleting", parentId: sibling.id, contingencyPipeId: undefined, deletionJobId: "deletion" };
+    const update = renderCoverage(source, donor, sibling, deleting);
+    expect(screen.queryByRole("button", { name: /Possible coverage/ })).toBeNull();
+
+    update(donor, sibling, { ...deleting, deletionJobId: undefined });
+    expect(screen.getByRole("button", { name: "Possible coverage, 20.00, estimated" })).toBeTruthy();
+
+    update(donor, sibling, { ...root, id: "otherRoot" }, { ...deleting, parentId: "otherRoot" });
+    expect(screen.getByRole("button", { name: "Possible coverage, 20.00, estimated" })).toBeTruthy();
   });
 });

@@ -5,7 +5,7 @@ import { PipeBars } from "./PipeBars";
 
 describe("PipeBars", () => {
   it("splits projected spending into actual spending and possible coverage with one combined amount", () => {
-    render(<PipeBars fed={10000} capacity={10000} spent={4000} expected={10000} coverageProvidedCents={4000} />);
+    render(<PipeBars fed={10000} capacity={10000} spent={4000} coverageProvidedCents={4000} />);
     expect(screen.getByTestId("bar-spent-fill").style.width).toBe("40%");
     const coverage = screen.getByTestId("bar-spent-coverage-fill");
     expect(coverage.style.left).toBe("40%");
@@ -15,76 +15,39 @@ describe("PipeBars", () => {
   });
 
   it("does not show a warning segment at zero coverage", () => {
-    render(<PipeBars fed={10000} capacity={10000} spent={10000} expected={10000} coverageProvidedCents={0} />);
+    render(<PipeBars fed={10000} capacity={10000} spent={10000} coverageProvidedCents={0} />);
     expect(screen.queryByTestId("bar-spent-coverage-fill")).toBeNull();
     expect(screen.getByTestId("bar-spent-fill").style.width).toBe("100%");
   });
 
   it("keeps refunds distinct from possible coverage", () => {
-    render(<PipeBars fed={10000} capacity={10000} spent={-4000} expected={10000} coverageProvidedCents={4000} />);
+    render(<PipeBars fed={10000} capacity={10000} spent={-4000} coverageProvidedCents={4000} />);
     expect(screen.getByTestId("bar-spent-coverage-fill").style.left).toBe("0%");
     expect(screen.getByText("0.00")).toBeTruthy();
   });
 
   it("shows a coverage-only spent row for an instant-settlement donor", () => {
-    render(<PipeBars fed={10000} capacity={10000} spent={0} expected={10000} rule="instant_settlement" coverageProvidedCents={4000} />);
+    render(<PipeBars fed={10000} capacity={10000} spent={0} instantLeaf coverageProvidedCents={4000} />);
     expect(screen.getByTestId("bar-spent-coverage-fill").style.width).toBe("40%");
     expect(screen.getByText("40.00")).toBeTruthy();
   });
-  it("shows fed before expected and spent without displaying or scaling by capacity", () => {
-    const { container } = render(
-      <PipeBars fed={5000} spent={1000} capacity={100000} expected={10000} />,
-    );
 
-    expect(container.textContent).toMatch(/fed.*expected.*spent/);
-    expect(screen.queryByText("capacity")).toBeNull();
+  it("uses signed capacity to scale funding and spending", () => {
+    const { container } = render(<PipeBars fed={5000} spent={1000} capacity={-10000} />);
+
+    expect(container.textContent).toMatch(/fed.*capacity.*spent/);
+    expect(screen.getByText("-100.00")).toBeDefined();
+    expect(screen.getByTestId("bar-capacity-fill").style.width).toBe("100%");
     expect(screen.getByTestId("bar-fed-fill").style.width).toBe("50%");
+    expect(screen.getByTestId("bar-spent-fill").style.width).toBe("10%");
   });
 
-  it("renders labels and values", () => {
-    render(
-      <PipeBars
-        fed={150000}
-        spent={120000}
-        capacity={200000}
-        expected={180000}
-      />,
-    );
-    expect(screen.getByText("fed")).toBeDefined();
-    expect(screen.getByText("spent")).toBeDefined();
-    expect(screen.queryByText("capacity")).toBeNull();
-    expect(screen.getByText("expected")).toBeDefined();
-    expect(screen.getByText("1,500.00")).toBeDefined();
-    expect(screen.getByText("1,200.00")).toBeDefined();
-    expect(screen.queryByText("2,000.00")).toBeNull();
-    expect(screen.getByText("1,800.00")).toBeDefined();
-  });
-
-  it("hides the expected bar when its value is zero", () => {
-    render(
-      <PipeBars
-        fed={5000}
-        spent={1000}
-        capacity={10000}
-        expected={0}
-      />,
-    );
-
-    expect(screen.queryByTestId("bar-expected-fill")).toBeNull();
-  });
-
-  it("includes expected funding when scaling financial proportions", () => {
-    render(
-      <PipeBars
-        fed={10000}
-        spent={4000}
-        capacity={15000}
-        expected={12000}
-      />,
-    );
-
-    const expected = screen.getByTestId("bar-expected-fill");
-    expect(expected.style.width).toBe("100%");
+  it("shows zero capacity alongside funding and spending", () => {
+    render(<PipeBars fed={5000} spent={1000} capacity={0} />);
+    expect(screen.getByText("capacity")).toBeDefined();
+    expect(screen.getByText("0.00")).toBeDefined();
+    expect(screen.getByText("50.00")).toBeDefined();
+    expect(screen.getByText("10.00")).toBeDefined();
   });
 
   it("overlays a positive external adjustment at the beginning of the fed bar", () => {
@@ -93,7 +56,6 @@ describe("PipeBars", () => {
         fed={5000}
         spent={4500}
         capacity={5000}
-        expected={5000}
         pendingFedAdjustment={500}
       />,
     );
@@ -110,7 +72,6 @@ describe("PipeBars", () => {
         fed={15000}
         spent={14415}
         capacity={15000}
-        expected={15000}
         pendingFedAdjustment={-900}
       />,
     );
@@ -120,30 +81,28 @@ describe("PipeBars", () => {
     expect(adjustment.style.width).toBe("6%");
   });
 
-  it("hides the spent bar when rule is instant_settlement", () => {
+  it("hides zero spending on an instant-settlement leaf", () => {
     render(
       <PipeBars
         fed={150000}
         spent={0}
         capacity={200000}
-        expected={200000}
-        rule="instant_settlement"
+        instantLeaf
       />,
     );
     expect(screen.queryByText("spent")).toBeNull();
     expect(screen.queryByTestId("bar-spent-fill")).toBeNull();
     expect(screen.getByTestId("bar-fed-fill")).toBeDefined();
-    expect(screen.queryByTestId("bar-capacity-fill")).toBeNull();
+    expect(screen.getByTestId("bar-capacity-fill")).toBeDefined();
   });
 
-  it("shows the spent bar when rule is spend_overflow", () => {
+  it("keeps nonzero spending visible on instant-settlement leaves", () => {
     render(
       <PipeBars
         fed={150000}
         spent={120000}
+        instantLeaf
         capacity={200000}
-        expected={200000}
-        rule="spend_overflow"
       />,
     );
     expect(screen.getByTestId("bar-spent-fill")).toBeDefined();
@@ -155,14 +114,14 @@ describe("PipeBars", () => {
         fed={10000}
         spent={100000}
         capacity={10000}
-        expected={10000}
-        sourceType="boiler"
+        contributedFed={20000}
       />,
     );
 
     expect(screen.getByText("contributed")).toBeDefined();
-    expect(container.textContent).toMatch(/fed.*expected.*contributed.*spent/);
-    expect(screen.queryByText("capacity")).toBeNull();
+    expect(container.textContent).toMatch(/fed.*capacity.*contributed.*spent/);
+    expect(screen.getByTestId("bar-capacity-fill").style.width).toBe("10%");
+    expect(screen.getByTestId("bar-contributed-fill").style.width).toBe("20%");
     expect(screen.getByTestId("bar-spent-fill")).toBeDefined();
     expect(screen.getByTestId("bar-fed-fill").style.width).toBe("10%");
   });

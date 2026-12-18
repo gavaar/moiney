@@ -1,16 +1,14 @@
 import { DimensionValue, Text, View } from "react-native";
 import { formatAmount } from "@/lib/format";
 import { colors } from "@/lib/styles";
-import type { PipeRule } from "@domain/pipes/rules";
 
 type PipeBarsProps = {
   fed: number;
   spent: number;
   capacity: number;
-  expected: number;
+  contributedFed?: number;
   pendingFedAdjustment?: number;
-  rule?: PipeRule;
-  sourceType?: "feed" | "boiler";
+  instantLeaf?: boolean;
   coverageProvidedCents?: number;
 };
 
@@ -137,20 +135,18 @@ export function PipeBars({
   fed,
   spent,
   capacity,
-  expected,
+  contributedFed = 0,
   pendingFedAdjustment = 0,
-  rule,
-  sourceType,
+  instantLeaf = false,
   coverageProvidedCents = 0,
 }: PipeBarsProps) {
-  const showSpent = rule !== "instant_settlement" || coverageProvidedCents > 0;
+  const showSpent = !instantLeaf || spent !== 0 || coverageProvidedCents > 0;
   const maxAbs = Math.max(
     1,
     Math.abs(fed),
-    sourceType === "boiler" ? Math.abs(capacity) : 0,
-    showSpent ? Math.abs(spent) : 0,
-    showSpent && coverageProvidedCents > 0 ? Math.abs(spent) + coverageProvidedCents : 0,
-    Math.abs(expected),
+    Math.abs(capacity),
+    Math.abs(contributedFed),
+    Math.abs(spent) + coverageProvidedCents,
   );
   return (
     <View className="gap-1">
@@ -159,21 +155,19 @@ export function PipeBars({
         pendingFedAdjustment={pendingFedAdjustment}
         maxAbs={maxAbs}
       />
-      {expected !== 0 ? (
-        <BarRow
-          label="expected"
-          value={expected}
-          maxAbs={maxAbs}
-          color={expected < 0 ? colors.errorDark : colors.error}
-          dashed
-        />
-      ) : null}
-      {sourceType === "boiler" && capacity !== 0 ? (
+      <BarRow
+        label="capacity"
+        value={capacity}
+        maxAbs={maxAbs}
+        color={capacity < 0 ? colors.errorDark : colors.error}
+        dashed
+      />
+      {contributedFed !== 0 ? (
         <BarRow
           label="contributed"
-          value={capacity}
+          value={contributedFed}
           maxAbs={maxAbs}
-          color={capacity < 0 ? colors.errorDark : colors.primary}
+          color={contributedFed < 0 ? colors.errorDark : colors.primary}
           dashed
         />
       ) : null}

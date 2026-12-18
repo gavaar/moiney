@@ -1,16 +1,17 @@
 import { Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { formatAmount } from "@/lib/format";
 import { colors } from "@/lib/styles";
+import { capacityComparison } from "../../capacity-comparison";
 
 type Props = {
-  expected: number;
+  capacity: number;
   spent: number;
   fed: number;
   pendingFedAdjustment: number;
 };
 
-export function RemainingExpectedDetails({
-  expected,
+export function RemainingCapacityDetails({
+  capacity,
   spent,
   fed,
   pendingFedAdjustment,
@@ -24,11 +25,11 @@ export function RemainingExpectedDetails({
     { value: simple, color: colors.error },
   ];
   const negativeExtent = Math.max(
-    -Math.min(expected, 0),
+    -Math.min(capacity, 0),
     spending.reduce((sum, segment) => sum - Math.min(segment.value, 0), 0),
   );
   const positiveExtent = Math.max(
-    expected,
+    capacity,
     spending.reduce((sum, segment) => sum + Math.max(segment.value, 0), 0),
   );
   const range = negativeExtent + positiveExtent || 1;
@@ -60,19 +61,19 @@ export function RemainingExpectedDetails({
     <View style={{ width: Math.min(320, width * 0.85 - 18) }}>
       <View className="flex-row items-center gap-2 my-2">
         <View className="gap-2">
-          <Text className="text-text text-sm" style={{ lineHeight: 20 }}>expected</Text>
+          <Text className="text-text text-sm" style={{ lineHeight: 20 }}>capacity</Text>
           <Text className="text-text text-sm" style={{ lineHeight: 20 }}>spent</Text>
         </View>
         <View className="flex-1 gap-2">
           <View
             accessible
             accessibilityRole="image"
-            accessibilityLabel={`Expected ${formatAmount(expected)}`}
+            accessibilityLabel={`Capacity ${formatAmount(capacity)}`}
             style={{ height: rowHeight }}
           >
-            {expected !== 0 ? (
+            {capacity !== 0 ? (
               <View style={[
-                segmentStyle(0, expected),
+                segmentStyle(0, capacity),
                 { backgroundColor: colors.errorDark },
               ]} />
             ) : null}
@@ -91,7 +92,7 @@ export function RemainingExpectedDetails({
           />
         </View>
         <View className="gap-2 items-end">
-          <Text className="text-errorMuted text-sm" style={{ lineHeight: 20 }}>{formatAmount(expected)}</Text>
+          <Text className="text-errorMuted text-sm" style={{ lineHeight: 20 }}>{formatAmount(capacity)}</Text>
           <Text className="text-error text-sm" style={{ lineHeight: 20 }}>{formatAmount(spent)}</Text>
         </View>
       </View>
@@ -100,11 +101,12 @@ export function RemainingExpectedDetails({
         <Text className="text-error text-sm">Paid here</Text>
       </View>
       <Text className="text-text text-sm">
-        The monthly expected amount is <Text className="text-errorMuted">{formatAmount(expected)}</Text>.
+        The current capacity is <Text className="text-errorMuted">{formatAmount(capacity)}</Text>.
       </Text>
       <Text className="text-text text-sm mt-2">
-        {"After "}<Text className="text-error">{formatAmount(spent)}</Text> in currently tracked spending,
-        {" "}<Text className="text-primaryDark">{formatAmount(expected - spent)}</Text> remains.
+        {capacity < 0
+          ? `Tracked net spending of ${formatAmount(spent)} puts you ${capacityComparison(capacity, spent)}.`
+          : `After ${formatAmount(spent)} in currently tracked spending, ${formatAmount(capacity - spent)} remains.`}
         {" Spending before the last settlement is not included."}
       </Text>
       <Text className="text-text text-sm mt-2">
