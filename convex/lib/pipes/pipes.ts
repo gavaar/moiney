@@ -1,11 +1,10 @@
-import { ConvexError } from "convex/values";
-import { assertSafeAmount } from "../../../domain/money";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
-import { calculatePipeSettlement, computePipeTree, recalculatePipes } from "../../../domain/pipes";
+import { computePipeTree, recalculatePipes } from "../../../domain/pipes";
 import type { SettlementCause } from "../../../domain/events";
 import { recordSettlementHistory } from "../events/settlement";
 import { applyContingencyCoverage } from "./contingency";
+import { planSettlement } from "./settlementPlan";
 
 export function projectPipeCatalog(pipes: readonly Doc<"pipes">[]): Doc<"pipes">[] {
   const totals = computePipeTree(pipes);
@@ -17,18 +16,6 @@ export function projectPipeCatalog(pipes: readonly Doc<"pipes">[]): Doc<"pipes">
       pendingFedAdjustment: balances.pendingFedAdjustment ?? 0,
     };
   });
-}
-
-export function applyParentTransfer(
-  source: Doc<"pipes">,
-  parent: Doc<"pipes"> | null | undefined,
-  fedDelta: number,
-) {
-  if (!parent || parent.userId !== source.userId || parent._id === source._id) {
-    throw new ConvexError({ code: "PIPE_NOT_FOUND" });
-  }
-  if (parent.deletionJobId) throw new Error("Pipe is being deleted");
-  return { ...parent, fed: assertSafeAmount(parent.fed + fedDelta) };
 }
 
 export async function executePipeRule(
@@ -45,18 +32,14 @@ export async function executePipeRule(
   if (!pipe) throw new Error("Pipe not found");
 
   const cause = opts.cause ?? (pipe.rule === "spend_overflow" ? "spend_overflow" : undefined);
-  const plan = cause ? await applyContingencyCoverage(ctx, pipe) : undefined;
-  const coverage = plan?.coverage;
-  const { patch, parentTransfer } = calculatePipeSettlement(plan?.coveredSource ?? pipe, { now });
-  if (parentTransfer) {
-    const parent = await ctx.db.get("pipes", parentTransfer.parentId);
-    const updated = applyParentTransfer(pipe, parent, parentTransfer.fedDelta);
-    await ctx.db.patch("pipes", updated._id, { fed: updated.fed });
-  }
-  const after = { ...pipe, ...patch };
+  const contingency = cause ? await applyContingencyCoverage(ctx, pipe) : undefined;
+  const plan = planSettlement(pipe, contingency, { now });
+  const parent = plan.parentId ? await ctx.db.get("pipes", plan.parentId) : null;
+  const { patch, updatedParent, outcome } = plan.resolve(parent);
+  if (updatedParent) await ctx.db.patch("pipes", updatedParent._id, { fed: updatedParent.fed });
   await ctx.db.patch("pipes", pipeId, patch);
-  if (cause) await recordSettlementHistory(ctx, pipe, after, cause, now, coverage);
-  return { after, coverage };
+  if (cause) await recordSettlementHistory(ctx, outcome, cause, now);
+  return { after: outcome.after, coverage: outcome.coverage };
 }
 
 // ── DB operations ──

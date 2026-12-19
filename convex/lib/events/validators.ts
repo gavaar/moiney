@@ -18,14 +18,25 @@ const lifecycleFields = {
 const settlementBalance = v.object({
   capacity: v.number(), fed: v.number(), spent: v.number(), pendingFedAdjustment: v.number(),
 });
-const settlementCoverage = v.object({
+const settlementParty = {
   amountCents: v.number(),
   pipeId: v.id("pipes"),
   name: v.string(),
   icon: v.string(),
+};
+const settlementCoverage = v.object({
+  ...settlementParty,
   before: settlementBalance,
   after: settlementBalance,
 });
+const settlementFields = {
+  name: v.string(),
+  icon: v.string(),
+  cause: v.union(v.literal("manual"), v.literal("spend_overflow"), v.literal("cron"), v.literal("self_destruct")),
+  before: settlementBalance,
+  after: settlementBalance,
+  parentTransfer: v.optional(v.object(settlementParty)),
+};
 function eventValidator<Identity extends PropertyValidators, Financial extends PropertyValidators>(identityFields: Identity, financialFields: Financial) {
   const financial = { ...identityFields, title: v.string(), value: v.number(), ...financialFields };
   const lifecycle = { ...identityFields, ...lifecycleFields };
@@ -40,21 +51,13 @@ function eventValidator<Identity extends PropertyValidators, Financial extends P
     v.object({
       ...identityFields,
       type: v.literal("settlement"),
-      name: v.string(),
-      icon: v.string(),
-      cause: v.union(v.literal("manual"), v.literal("spend_overflow"), v.literal("cron"), v.literal("self_destruct")),
-      before: settlementBalance,
-      after: settlementBalance,
+      ...settlementFields,
       coverage: v.optional(settlementCoverage),
     }),
     v.object({
       ...identityFields,
       type: v.literal("settlement_coverage"),
-      name: v.string(),
-      icon: v.string(),
-      cause: v.union(v.literal("manual"), v.literal("spend_overflow"), v.literal("cron"), v.literal("self_destruct")),
-      before: settlementBalance,
-      after: settlementBalance,
+      ...settlementFields,
       coverage: settlementCoverage,
     }),
   );

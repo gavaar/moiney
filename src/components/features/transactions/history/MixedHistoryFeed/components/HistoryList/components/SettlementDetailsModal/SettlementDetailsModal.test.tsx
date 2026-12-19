@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { Id } from "@convex/_generated/dataModel";
 import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { SettlementDetailsModal } from "./SettlementDetailsModal";
@@ -24,6 +25,7 @@ it("shows original capacity/spending, coverage, uncovered overspending, and sign
   expect(screen.getByText("After settlement")).toBeTruthy();
   expect(screen.getByText("Manually settled")).toBeTruthy();
   expect(screen.queryByText(/Configured rule/)).toBeNull();
+  expect(screen.queryByLabelText(/Funding change for/)).toBeNull();
   expect(screen.getByLabelText("Capacity before settlement: 40.00")).toBeTruthy();
   expect(screen.getByLabelText("Spent before settlement: 70.00")).toBeTruthy();
   expect(screen.getByText("Covered by")).toBeTruthy();
@@ -33,6 +35,23 @@ it("shows original capacity/spending, coverage, uncovered overspending, and sign
   expect(screen.getByLabelText("Paid from elsewhere: 5.00")).toBeTruthy();
   expect(screen.getByLabelText("Leftover funding: -5.00")).toBeTruthy();
   expect(screen.getByLabelText("New capacity: 30.00")).toBeTruthy();
+});
+
+it.each([
+  { spent: 3000, amountCents: 1500, displayed: "+15.00", coverage: undefined },
+  { spent: 7000, amountCents: -500, displayed: "-5.00", coverage },
+])("shows the recorded $displayed change to parent funding separately from the child balance", ({ spent, amountCents, displayed, coverage: applied }) => {
+  render(<SettlementDetailsModal event={{
+    ...event,
+    type: "settlement",
+    before: { ...event.before, spent },
+    after: { ...event.after, capacity: 4000, fed: 0 },
+    coverage: applied,
+    parentTransfer: { pipeId: "parent" as Id<"pipes">, name: "Household", icon: "wallet", amountCents },
+  }} onClose={() => {}} />);
+  expect(screen.getByLabelText(`Funding change for Household: ${displayed}`)).toBeTruthy();
+  expect(screen.getByText(displayed)).toBeTruthy();
+  expect(screen.getByLabelText("Leftover funding: 0.00")).toBeTruthy();
 });
 
 it("omits cleared overspending and distinguishes pending refunds from external payments", () => {
@@ -60,6 +79,7 @@ it("presents the donor mirror as coverage, not a second settlement of the donor"
   render(<SettlementDetailsModal event={{
     ...event,
     type: "settlement_coverage",
+    parentTransfer: { pipeId: "parent" as Id<"pipes">, name: "Household", icon: "wallet", amountCents: -500 },
     name: "Safety net",
     icon: "shield",
     before: { capacity: 6000, fed: 6000, spent: 2000, pendingFedAdjustment: 0 },
@@ -73,7 +93,7 @@ it("presents the donor mirror as coverage, not a second settlement of the donor"
   expect(screen.getByLabelText("Spent after coverage: 40.00")).toBeTruthy();
   expect(screen.getByLabelText("Available funding: 20.00")).toBeTruthy();
   expect(screen.getByLabelText("Capacity after coverage: 60.00")).toBeTruthy();
-  expect(screen.queryByLabelText(/Leftover overspending|New capacity/)).toBeNull();
+  expect(screen.queryByLabelText(/Leftover overspending|New capacity|Funding change for/)).toBeNull();
 });
 
 it("renders a zero-balance settlement without inventing overspending or external payment", () => {

@@ -1,64 +1,52 @@
 import type { Doc } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
-import type { SettlementBalance, SettlementCause } from "../../../domain/events";
+import { shouldRecordSettlement, type SettlementBalance, type SettlementCause } from "../../../domain/events";
 import { insertHistoryOperation } from "./persistence";
-import type { AppliedContingencyCoverage } from "../pipes/contingency";
+import type { SettlementOutcome } from "../pipes/settlementPlan";
 
 function balance(pipe: Pick<Doc<"pipes">, "fed" | "spent" | "capacity" | "pendingFedAdjustment">): SettlementBalance {
   return { capacity: pipe.capacity, fed: pipe.fed, spent: pipe.spent, pendingFedAdjustment: pipe.pendingFedAdjustment ?? 0 };
 }
 
-/** Records direct rule effects; subsequent tree redistribution is not a rule effect. */
+function perspective(before: Doc<"pipes">, after: Doc<"pipes">) {
+  return {
+    pipeId: before._id,
+    name: before.name,
+    icon: before.icon,
+    before: balance(before),
+    after: balance(after),
+  };
+}
+
+/** Records direct rule effects before tree redistribution. */
 export async function recordSettlementHistory(
   ctx: MutationCtx,
-  before: Doc<"pipes">,
-  after: Doc<"pipes">,
+  { before, after, coverage, parentTransfer }: SettlementOutcome,
   cause: SettlementCause,
   now: number,
-  coverage?: AppliedContingencyCoverage,
 ) {
-  await insertHistoryOperation(ctx, {
-    canonicalEvent: {
-      type: "settlement",
-      userId: before.userId,
-      pipeId: before._id,
-      occurredAt: now,
-      name: before.name,
-      icon: before.icon,
-      cause,
-      before: balance(before),
-      after: balance(after),
-      ...(coverage ? {
-        coverage: {
-          amountCents: coverage.amountCents,
-          pipeId: coverage.before._id,
-          name: coverage.before.name,
-          icon: coverage.before.icon,
-          before: balance(coverage.before),
-          after: balance(coverage.after)
-        }
-      } : {}),
-    },
-    ...(coverage ? {
-      counterpart: {
-        type: "settlement_coverage",
-        userId: before.userId,
-        pipeId: coverage.before._id,
-        occurredAt: now,
-        name: coverage.before.name,
-        icon: coverage.before.icon,
-        cause,
-        before: balance(coverage.before),
-        after: balance(coverage.after),
-        coverage: {
-          amountCents: coverage.amountCents,
-          pipeId: before._id,
-          name: before.name,
-          icon: before.icon,
-          before: balance(before),
-          after: balance(after)
-        },
-      }
-    } : {})
-  });
+  const operation = {
+    userId: before.userId,
+    occurredAt: now,
+    cause,
+    ...(parentTransfer ? { parentTransfer } : {}),
+  };
+  const source = perspective(before, after);
+  const donor = coverage && perspective(coverage.before, coverage.after);
+  const canonicalEvent = {
+    type: "settlement" as const,
+    ...operation,
+    ...source,
+    ...(coverage && donor ? { coverage: { amountCents: coverage.amountCents, ...donor } } : {}),
+  };
+  if (!shouldRecordSettlement(canonicalEvent)) return;
+
+  // Either perspective can be the only entry on a history page.
+  const counterpart = coverage && donor ? {
+    type: "settlement_coverage" as const,
+    ...operation,
+    ...donor,
+    coverage: { amountCents: coverage.amountCents, ...source },
+  } : undefined;
+  await insertHistoryOperation(ctx, { canonicalEvent, counterpart });
 }

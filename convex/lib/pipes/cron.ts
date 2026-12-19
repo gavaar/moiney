@@ -2,18 +2,16 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import {
   allocateContingencyCoverage,
-  calculatePipeSettlement,
   recalculatePipes,
 } from "../../../domain/pipes";
 import { countDueCronOccurrences } from "../../../domain/scheduling";
 import { MAX_PIPES_PER_USER } from "../constants";
 import { recordSettlementHistory } from "../events/settlement";
 import { ConvexError } from "convex/values";
-import { applyParentTransfer } from "./pipes";
+import { planSettlement, type SettlementOutcome } from "./settlementPlan";
 import {
   planContingencyCoverage,
   preparePipeContingencyEligibility,
-  type AppliedContingencyCoverage,
   type ContingencyPlan,
 } from "./contingency";
 
@@ -143,12 +141,10 @@ function countDueOccurrences(pipe: Doc<"pipes">, now: number): number {
   );
 }
 
-type CronSettlement = { before: Doc<"pipes">; after: Doc<"pipes">; coverage?: AppliedContingencyCoverage };
-
 function calculateUserCronPlan(
   pipes: Doc<"pipes">[],
   now: number,
-): { patches: Map<Id<"pipes">, CronAccountingPatch>; settlements: CronSettlement[] } {
+): { patches: Map<Id<"pipes">, CronAccountingPatch>; settlements: SettlementOutcome[] } {
   const { originalById, rootByPipeId, pipesByRoot } = indexPipesByRoot(pipes);
   const workingById = new Map(
     pipes.map((pipe) => [pipe._id, { ...pipe } as Doc<"pipes">]),
@@ -161,7 +157,7 @@ function calculateUserCronPlan(
   }
 
   const affectedRoots = new Set<Id<"pipes">>();
-  const settlements: CronSettlement[] = [];
+  const settlements: SettlementOutcome[] = [];
   const eligible = preparePipeContingencyEligibility(pipes);
   // Query pages are only user triggers. The bounded snapshot owns complete groups.
   const due = pipes
@@ -204,17 +200,12 @@ function calculateUserCronPlan(
     // All coverage in this group precedes rule execution, including a due donor's.
     for (const { pipe, occurrences } of group) {
       const current = workingById.get(pipe._id)!;
-      const plan = coveragePlans.get(pipe._id);
-      const coverage = plan?.coverage;
-      const { patch, parentTransfer } = calculatePipeSettlement(plan?.coveredSource ?? current, { now, occurrences });
-      if (parentTransfer) {
-        const parent = workingById.get(parentTransfer.parentId);
-        const updated = applyParentTransfer(current, parent, parentTransfer.fedDelta);
-        workingById.set(updated._id, updated);
-      }
-      const after = { ...current, ...patch };
-      workingById.set(current._id, after);
-      settlements.push({ before: current, after, ...(coverage ? { coverage } : {}) });
+      const plan = planSettlement(current, coveragePlans.get(pipe._id), { now, occurrences });
+      const parent = plan.parentId ? workingById.get(plan.parentId) : undefined;
+      const { updatedParent, outcome } = plan.resolve(parent);
+      if (updatedParent) workingById.set(updatedParent._id, updatedParent);
+      workingById.set(current._id, outcome.after);
+      settlements.push(outcome);
       affectedRoots.add(rootByPipeId.get(current._id)!);
     }
   }
@@ -321,7 +312,7 @@ export async function runDueCronRulesOperation(
       patches.set(pipeId, patch);
     }
     for (const settlement of plan.settlements) {
-      await recordSettlementHistory(ctx, settlement.before, settlement.after, "cron", now, settlement.coverage);
+      await recordSettlementHistory(ctx, settlement, "cron", now);
     }
   }
 

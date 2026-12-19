@@ -44,9 +44,12 @@ Use types and command shapes to prevent invalid combinations where practical.
 - Prefer discriminated unions to unrelated optional fields.
 - Use explicit patch operations when `unchanged`, `set`, and `clear` differ.
 - Represent asynchronous state with explicit states when independent booleans permit contradictions.
-- Parse and normalize external data at boundaries before it reaches domain code.
-
-Runtime validation remains necessary at network and database boundaries even when TypeScript types are strict.
+- Parse, validate, and normalize external data at network, database, and device
+  storage boundaries. TypeScript signatures alone cannot verify external data.
+- Separate runtime shape checks from business rules. Accept `unknown` for untyped
+  input such as parsed JSON. Reject malformed inputs early, then pass the
+  narrowed value to a function whose signature declares the expected type.
+  Keep domain constraints such as nonzero whole cents in that typed function.
 
 Preserve caller types through collection, renderer, and composition interfaces.
 Infer an item's shape from its data and carry it to callbacks; an `any` index

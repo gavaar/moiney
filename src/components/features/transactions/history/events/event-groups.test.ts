@@ -28,7 +28,8 @@ function external(id: string, value = -100, payer = "payer"): HistoryEntry[] {
 describe("event operation and title grouping", () => {
   it("collapses coverage globally but preserves the donor perspective in a pipe scope and on partial pages", () => {
     const before = { capacity: 4000, fed: 4000, spent: 7000, pendingFedAdjustment: 0 };
-    const after = { ...before, spent: 0, fed: -1000 };
+    const after = { ...before, spent: 0, fed: 0 };
+    const parentTransfer = { pipeId: pipe("parent"), name: "Main", icon: "wallet", amountCents: -1000 };
     const donorBefore = { capacity: 6000, fed: 6000, spent: 4000, pendingFedAdjustment: 0 };
     const donorAfter = { ...donorBefore, spent: 6000 };
     const canonical: Extract<HistoryEntry, { type: "settlement" }> = {
@@ -43,6 +44,7 @@ describe("event operation and title grouping", () => {
       cause: "manual",
       before,
       after,
+      parentTransfer,
       coverage: { amountCents: 2000, pipeId: pipe("donor"), name: "Donor", icon: "shield", before: donorBefore, after: donorAfter },
     };
     const mirror: Extract<HistoryEntry, { type: "settlement_coverage" }> = {
@@ -61,7 +63,7 @@ describe("event operation and title grouping", () => {
       expect(groupHistoryEvents(entries, [pipe("donor")])).toEqual([{ kind: "settlement", id: canonical.operationId, event: mirror }]);
     }
     expect(groupHistoryEvents([mirror], [pipe("donor")])).toEqual([{ kind: "settlement", id: canonical.operationId, event: mirror }]);
-    expect(groupHistoryEvents([mirror])).toMatchObject([{ kind: "settlement", event: { type: "settlement", pipeId: pipe("source"), before, after } }]);
+    expect(groupHistoryEvents([mirror])).toMatchObject([{ kind: "settlement", event: { type: "settlement", pipeId: pipe("source"), before, after, parentTransfer } }]);
     expect(getFrequentlyUsedEventSourcePipeIds([canonical, mirror])).toEqual([]);
     const updatedSource = { ...canonical, name: "Updated source" };
     const updatedDonor = { ...mirror, name: "Updated donor" };

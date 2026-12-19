@@ -32,23 +32,36 @@ async function setup() {
   return { t, auth: t.withIdentity({ subject: ids.userId }), ...ids };
 }
 
-it("applies coverage once through spent, then settles, and records reciprocal source/donor snapshots", async () => {
-  const { t, auth, source, donor } = await setup();
-  await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
+it.each(["manual", "cron"] as const)("applies coverage once before a %s reset and records reciprocal source/donor snapshots", async cause => {
+  const { t, auth, root, source, donor } = await setup();
+  if (cause === "cron") {
+    await t.run(ctx => ctx.db.patch("pipes", source, {
+      rule: "cron", cronNextDate: Date.UTC(2026, 9, 1, 5), cronInterval: { interval: 1, unit: "months" },
+    }));
+    await t.mutation(internal.pipes.runDueCronRules, { now: Date.now() });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  } else {
+    await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
+  }
   // The root redistributes the uncovered 500-cent deficit to the lowest-priority child.
   expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ spent: 0, fed: 0, capacity: 4000, pendingFedAdjustment: 0 });
   expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 6000, fed: 5500 });
   const [event] = await auth.query(api.events.latest, { pipeId: source });
   if (event.type !== "settlement") throw new Error("Expected settlement");
   const [mirror] = await auth.query(api.events.latest, { pipeId: donor });
+  const parentTransfer = { pipeId: root, name: "Main", icon: "wallet", amountCents: -500 };
   expect(event).toMatchObject({
     type: "settlement",
+    cause,
+    parentTransfer,
     before: { spent: 7000, fed: 4000 },
     after: { spent: 0, fed: 0 },
     coverage: { amountCents: 2000, pipeId: donor, name: "Reserve", icon: "shield", before: { spent: 4000, fed: 6000 }, after: { spent: 6000, fed: 6000 } }
   });
   expect(mirror).toMatchObject({
     type: "settlement_coverage",
+    cause,
+    parentTransfer,
     operationId: event.id,
     pipeId: donor,
     before: { spent: 4000 },

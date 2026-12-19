@@ -64,6 +64,47 @@ describe("event History snapshots", () => {
     await malformed.hydrate();
     expect(malformed.read().complete).toBe(false);
   });
+  it("hydrates signed parent transfers and discards malformed transfer snapshots", async () => {
+    const disk = storage();
+    const store = new EventHistoryStore("alice", disk);
+    const parentTransfer = { pipeId: "parent" as Id<"pipes">, name: "Main", icon: "wallet", amountCents: -500 };
+    const settlement = {
+      id: "settled" as Id<"events">,
+      operationId: "settled" as Id<"events">,
+      pipeId: "source" as Id<"pipes">,
+      occurredAt: 1,
+      createdAt: 1,
+      type: "settlement",
+      name: "Coffee",
+      icon: "cafe",
+      cause: "cron",
+      before: { capacity: 1000, fed: 1000, spent: 1500, pendingFedAdjustment: 0 },
+      after: { capacity: 1000, fed: 0, spent: 0, pendingFedAdjustment: 0 },
+      parentTransfer,
+    } as const;
+    await store.mergeHead([settlement], false, 1);
+    const next = new EventHistoryStore("alice", disk);
+    await next.hydrate();
+    expect(next.read()).toMatchObject({ entries: [settlement], complete: true });
+    const key = "event-history:alice";
+    const serialized = JSON.parse(disk.values.get(key)!);
+    for (const invalid of [
+      { amountCents: "-500" },
+      { pipeId: 42 },
+      { name: null },
+      { icon: 4 },
+      { amountCents: 0 },
+      { amountCents: 0.5 },
+      { pipeId: "" },
+    ]) {
+      serialized.entries[0].entry.parentTransfer = { ...parentTransfer, ...invalid };
+      disk.values.set(key, JSON.stringify(serialized));
+      const malformed = new EventHistoryStore("alice", disk);
+      await malformed.hydrate();
+      expect(malformed.read().complete).toBe(false);
+    }
+  });
+
   it("hydrates settlement snapshots and rejects malformed settlement balances", async () => {
     const disk = storage();
     const store = new EventHistoryStore("alice", disk);

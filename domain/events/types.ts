@@ -75,6 +75,13 @@ export type SettlementBalance = {
   spent: number;
   pendingFedAdjustment: number;
 };
+export type SettlementParentTransfer<PipeId extends string = string> = {
+  /** Signed change to the parent's funding before redistribution. */
+  amountCents: number;
+  pipeId: PipeId;
+  name: string;
+  icon: string;
+};
 export type SettlementCoverage<PipeId extends string = string> = {
   amountCents: number;
   pipeId: PipeId;
@@ -87,6 +94,7 @@ export type SettlementEvent<PipeId extends string = string, EventId extends stri
   EventIdentity<PipeId, EventId> & {
     type: "settlement";
     coverage?: SettlementCoverage<PipeId>;
+    parentTransfer?: SettlementParentTransfer<PipeId>;
     name: string;
     icon: string;
     cause: SettlementCause;

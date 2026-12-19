@@ -102,7 +102,39 @@ describe("Convex boundaries: settlement history", () => {
     const event = (await auth.query(api.events.latest, { pipeId })).find(entry => entry.type === "settlement");
     const pipe = await t.run(ctx => ctx.db.get("pipes", pipeId));
     expect(event).toMatchObject({ cause, after: { fed: cause === "spend_overflow" ? -1000 : 1500 } });
+    expect(event).not.toHaveProperty("parentTransfer");
     expect(pipe?.fed).toBe(cause === "spend_overflow" ? 1000 : 3500);
+    if (cause === "cron") await t.finishAllScheduledFunctions(vi.runAllTimers);
+  });
+
+  it.each([
+    { cause: "manual", amountCents: 1500 },
+    { cause: "cron", amountCents: 1500 },
+    { cause: "spend_overflow", amountCents: -500 },
+  ])("retains the signed $cause transfer and parent identity even after redistribution and renaming", async ({ cause, amountCents }) => {
+    const { t, auth, userId, pipeId, now } = await setup();
+    const parentId = await t.run(async ctx => {
+      const parentId = await ctx.db.insert("pipes", { userId, name: "Main", icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0 });
+      await ctx.db.patch("pipes", pipeId, {
+        parentId, capUpdateValue: undefined,
+        ...(cause === "cron" ? { cronNextDate: Date.UTC(2026, 9, 1, 5) } : {}),
+        ...(cause === "spend_overflow" ? { rule: "spend_overflow" } : {}),
+      });
+      return parentId;
+    });
+    if (cause === "manual") await auth.mutation(api.pipes.executePipeRuleNow, { pipeId });
+    else if (cause === "cron") await t.mutation(internal.pipes.runDueCronRules, { now });
+    else await auth.mutation(api.financialOperations.create, { from: pipeId, title: "Coffee", value: -2000, date: now });
+    await t.run(ctx => ctx.db.patch("pipes", parentId, { name: "Renamed", icon: "star" }));
+
+    expect(await t.run(ctx => ctx.db.get("pipes", pipeId))).toMatchObject({ fed: amountCents });
+    const history = await auth.query(api.events.latest, { pipeId });
+    expect(history.find(entry => entry.type === "settlement")).toMatchObject({
+      cause, after: { fed: 0, spent: 0 },
+      parentTransfer: { pipeId: parentId, name: "Main", icon: "wallet", amountCents },
+    });
+    expect((await auth.query(api.events.list, { pipeId })).events).toEqual(history);
+    expect(await auth.query(api.events.latest, { pipeId: parentId })).toEqual([]);
     if (cause === "cron") await t.finishAllScheduledFunctions(vi.runAllTimers);
   });
 
@@ -121,6 +153,34 @@ describe("Convex boundaries: settlement history", () => {
       after: { fed: -1000, spent: 0, capacity: 3000, pendingFedAdjustment: 0 },
     });
     expect(history.find(event => event.type === "transaction")).toMatchObject({ value: -5000, occurredAt: now - 86400000 });
+  });
+
+  it("advances an unchanged schedule silently while retaining an explicit manual settlement", async () => {
+    const { t, auth, pipeId, now } = await setup();
+    await t.run(ctx => ctx.db.patch("pipes", pipeId, {
+      spent: 0, pendingFedAdjustment: undefined, capUpdateValue: 0, cronNextDate: Date.UTC(2026, 8, 1, 5),
+    }));
+    await t.mutation(internal.pipes.runDueCronRules, { now });
+    await t.mutation(internal.pipes.runDueCronRules, { now });
+    expect(await t.run(ctx => ctx.db.get("pipes", pipeId))).toMatchObject({
+      fed: 4000, spent: 0, capacity: 4000, cronNextDate: Date.UTC(2026, 10, 1, 5),
+    });
+    expect(await auth.query(api.events.latest, { pipeId })).toEqual([]);
+    await auth.mutation(api.pipes.executePipeRuleNow, { pipeId });
+    expect(await auth.query(api.events.latest, { pipeId })).toMatchObject([{ type: "settlement", cause: "manual" }]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  });
+
+  it("records a scheduled capacity change even when funding and spending stay unchanged", async () => {
+    const { t, auth, pipeId, now } = await setup();
+    await t.run(ctx => ctx.db.patch("pipes", pipeId, {
+      spent: 0, pendingFedAdjustment: 0, cronNextDate: Date.UTC(2026, 9, 1, 5),
+    }));
+    await t.mutation(internal.pipes.runDueCronRules, { now });
+    expect(await auth.query(api.events.latest, { pipeId })).toMatchObject([{
+      type: "settlement", cause: "cron", before: { capacity: 4000 }, after: { capacity: 8000 },
+    }]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
   });
 
   it("records overdue scheduled settlement once and does not duplicate its event on retry", async () => {

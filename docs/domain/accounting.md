@@ -74,9 +74,8 @@ An overdue cron execution settles once, applies `capUpdateValue` multiplied by
 the number of due occurrences, and advances `cronNextDate` once beyond the
 explicit execution clock.
 
-[Settlement history](events.md#settlement-outcomes) records manual, spending-limit,
-and scheduled execution without adding expenditure. Automatic instant settlement
-remains silent.
+[Settlement history](events.md#settlement-outcomes) defines which executions
+produce an event and how direct outcomes appear before redistribution.
 
 ## D023: Settlement-time Contingency Coverage
 
@@ -266,8 +265,9 @@ the [D002 deletion job](deletion.md#d002-pipe-deletion-and-transaction-history)
 with history preservation enabled. Settlement and deletion planning/freezing are
 atomic; the deletion balance uses the post-coverage, post-settlement snapshot.
 Insufficient coverage does not prevent deletion: remaining money or debt returns
-to the owner under the normal deletion policy. The final settlement and any donor
-coverage are retained in history. Delayed executions run after the deadline.
+to the owner under the normal deletion policy. The final settlement follows the
+[automatic history rules](events.md#settlement-outcomes). Delayed executions run
+after the deadline.
 Automatic deletions are serialized per account and resume after deletion
 completion, preserving planned balances without busy-retrying frozen trees.
 The retained creation event becomes the ordinary deleted-pipe archive described

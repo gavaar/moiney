@@ -1,4 +1,5 @@
 import { isKnownHistoryEventType, recognizedHistoryEntries, type HistoryEntry } from "../history/events/event-types";
+import { isValidSettlementParentTransfer } from "@domain/events";
 import { validateTransactionAmount } from "@domain/money/money";
 
 export type EventHistorySnapshot = { entries: HistoryEntry[]; complete: boolean; hasMore: boolean; updatedAt: number; generation: number };
@@ -108,6 +109,14 @@ function finite(value: unknown): value is number { return typeof value === "numb
 function isSettlementBalance(value: unknown) {
   return isRecord(value) && [value.capacity, value.fed, value.spent, value.pendingFedAdjustment].every(Number.isSafeInteger);
 }
+function isCachedParentTransfer(value: unknown) {
+  if (!isRecord(value)) return false;
+  const { amountCents, pipeId, name, icon } = value;
+  if (typeof amountCents !== "number" || typeof pipeId !== "string" ||
+      typeof name !== "string" || typeof icon !== "string") return false;
+
+  return isValidSettlementParentTransfer({ amountCents, pipeId, name, icon });
+}
 function isSettlementCoverage(value: unknown) {
   return isRecord(value) && Number.isSafeInteger(value.amountCents) && typeof value.amountCents === "number" && value.amountCents > 0 &&
     typeof value.pipeId === "string" && value.pipeId.length > 0 && typeof value.name === "string" && typeof value.icon === "string" &&
@@ -120,8 +129,9 @@ function isCachedEntry(value: unknown): value is { entry: HistoryEntry; refreshe
   if (entry.type === "settlement" || entry.type === "settlement_coverage") {
     return typeof entry.name === "string" && typeof entry.icon === "string" &&
       ["manual", "spend_overflow", "cron", "self_destruct"].includes(String(entry.cause)) &&
-       isSettlementBalance(entry.before) && isSettlementBalance(entry.after) &&
-       (entry.coverage === undefined ? entry.type === "settlement" : isSettlementCoverage(entry.coverage));
+      isSettlementBalance(entry.before) && isSettlementBalance(entry.after) &&
+      (entry.parentTransfer === undefined || isCachedParentTransfer(entry.parentTransfer)) &&
+      (entry.coverage === undefined ? entry.type === "settlement" : isSettlementCoverage(entry.coverage));
   }
   if (entry.type === "pipe_creation" || entry.type === "pipe_deletion") {
     return typeof entry.name === "string" && typeof entry.icon === "string" &&

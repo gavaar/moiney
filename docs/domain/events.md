@@ -73,19 +73,28 @@ entry's own facts and never requires a mirror lookup.
 
 ### Settlement Outcomes
 
-Manual execution, automatic spending-limit execution, scheduled execution, and
-Self-destruct's final settlement
-record a settlement atomically with the rule's accounting changes. Automatic
-`instant_settlement` does not create an event; explicitly running that rule
-manually does. The cause records how execution started, independently of the
-configured rule. An overdue cron run records one settlement, not one per missed
-occurrence; advancing its schedule prevents duplicate events on retries.
+Manual execution always records a settlement, including when balances stay
+unchanged. Automatic `instant_settlement` stays silent. Spending-limit, scheduled,
+and final self-destruct settlements record an event only when a monetary field
+changes, coverage applies, or funding moves to the parent. Advancing a schedule
+alone creates no history. An overdue run advances the schedule even when silent
+and records at most one settlement across all missed occurrences. History and
+accounting changes commit atomically.
 
 Each entry retains the pipe's name and icon, execution cause and time,
 and before/after `capacity`, `fed`, `spent`, and `pendingFedAdjustment` values.
 Missing legacy pending adjustment is represented as zero in the snapshot without
 backfilling the pipe. Snapshots describe direct rule effects before subsequent
 tree redistribution, not a reconstruction of current balances.
+
+When a [reset](accounting.md#d008-rule-execution-and-cap-update) transfers a
+nonzero balance, `parentTransfer` captures the parent's ID, name, icon, and
+signed `amountCents` after coverage. Positive amounts increase parent funding
+and negative amounts decrease it. The source details show this change separately
+from remaining child funding. Both coverage perspectives retain the same transfer
+so a donor-only page can display the source outcome. The transfer creates no
+additional history entry or financial contribution. Older entries without this
+snapshot remain readable without inferring an amount or destination.
 
 For [contingency coverage](accounting.md#d023-settlement-time-contingency-coverage),
 the canonical `settlement` belongs to the source and its `settlement_coverage`
