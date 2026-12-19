@@ -292,7 +292,7 @@ describe("Convex boundaries: pipes, rules, and scheduling", () => {
     expect(after).toEqual(before);
   });
 
-  it("settles pending accounting before converting a leaf into a parent", async () => {
+  it("keeps externally paid spending on a new parent and allocates its existing funding", async () => {
     const t = convexTest(schema, modules);
     const { userId, parentId } = await t.run(async (ctx) => {
       const userId = await ctx.db.insert("users", {
@@ -326,14 +326,9 @@ describe("Convex boundaries: pipes, rules, and scheduling", () => {
     const parent = pipes.find((pipe) => pipe._id === parentId);
     const child = pipes.find((pipe) => pipe._id === childId);
 
-    expect(parent).toMatchObject({
-      fed: 1000,
-      spent: 0,
-      pendingFedAdjustment: 0,
-    });
-    expect(child).toMatchObject({ fed: 400 });
-    expect(rawParent).toMatchObject({ fed: 600, spent: 0, pendingFedAdjustment: 0 });
-    expect((rawParent?.fed ?? 0) + (child?.fed ?? 0)).toBe(1000);
+    expect(rawParent).toMatchObject({ capacity: 0, fed: 600, spent: 300, pendingFedAdjustment: 300 });
+    expect(child).toMatchObject({ capacity: 400, fed: 400, spent: 0, pendingFedAdjustment: 0 });
+    expect(parent).toMatchObject({ capacity: 400, fed: 1000, spent: 300, pendingFedAdjustment: 300 });
   });
 
   it("returns the same expected error for missing and foreign pipes before updating a pipe rule", async () => {

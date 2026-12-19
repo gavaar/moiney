@@ -201,8 +201,9 @@ draft edits too. Run now cannot discard those drafts; when the active type has
 nothing to save, guidance directs the user to the edited type or Reset changes.
 Restored contingency must be eligible under the current owner; owner changes clear
 an invalid donor with an explanation. Creating the first child adds a third page
-for non-dismissible warnings about the owner's intermediate-pipe transition and
-accounting resets. Its “I understand” checkbox must be checked before submitting
+for non-dismissible warnings about [how becoming a parent affects balances](domain/accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending),
+settlement, available actions, and any lost contingency coverage.
+Its “I understand” checkbox must be checked before submitting
 from any page. Acknowledgement survives step/mode navigation and unrelated edits,
 but resets when the owner or warnings change, on Clear, and on reopening. Owners
 with children, root creation, and editing do not show this warning page.

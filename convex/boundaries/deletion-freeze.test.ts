@@ -66,15 +66,15 @@ describe("Convex boundaries: deletion and freeze", () => {
       parent: await ctx.db.get("pipes", parentId),
       child: await ctx.db.get("pipes", childId),
     }));
-    expect(state.frozen?.deletionJobId).toBe(deletionJobId);
+    expect(state.frozen).toMatchObject({ deletionJobId, fed: 50, spent: 0 });
     expect(state.parent).toMatchObject({
       capacity: 0,
-      fed: 75,
-      spent: 0,
-      pendingFedAdjustment: 0,
+      fed: 100,
+      spent: 25,
     });
+    expect(state.parent?.pendingFedAdjustment ?? 0).toBe(0);
     expect(state.child).toMatchObject({ fed: 200, spent: 0 });
-    expect((state.parent?.fed ?? 0) + (state.child?.fed ?? 0)).toBe(275);
+    expect((state.parent?.fed ?? 0) + (state.child?.fed ?? 0)).toBe(300);
   });
 
   it("updates a rule in one tree while an unrelated tree is frozen", async () => {

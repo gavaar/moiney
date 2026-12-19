@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import { assertAmountLimit } from "../../../domain/money";
+import { childAdditionImpact } from "../../../domain/pipes/contingencyEligibility";
 import { monthlyParentRule, type RuleConfiguration } from "../../../domain/pipes/rules";
 import { rulePatch } from "./ruleConfig";
 import { MAX_PIPES_PER_USER } from "../constants";
@@ -90,6 +91,10 @@ export async function addPipeOperation(
   assertPipeNotDeleting(parent);
 
   const allPipes = await checkPipeLimit(ctx, userId);
+  const { firstChild, releasedSources } = childAdditionImpact(allPipes, {
+    id: parent._id,
+    contingencyPipeId: parent.contingencyPipeId,
+  });
 
   const capacity = assertAmountLimit(command.capacity);
   const initialRule = rulePatch({ capacity }, command.ruleConfig ?? {}, now);
@@ -107,23 +112,17 @@ export async function addPipeOperation(
     ...initialRule,
   });
 
-  const firstChild = !allPipes.some(pipe => pipe.parentId === parent._id);
   if (firstChild) {
     await ctx.db.patch("pipes", parent._id, {
       capacity: 0,
-      fed: parent.fed + (parent.pendingFedAdjustment ?? 0) - parent.spent,
-      spent: 0,
-      pendingFedAdjustment: 0,
       ...monthlyParentRule(now),
       contingencyPipeId: undefined,
     });
   } else if (!parent.rule) {
     await ctx.db.patch("pipes", parent._id, monthlyParentRule(now));
   }
-  for (const source of allPipes) {
-    if (source.contingencyPipeId === parent._id) {
-      await ctx.db.patch("pipes", source._id, { contingencyPipeId: undefined });
-    }
+  for (const source of releasedSources) {
+    await ctx.db.patch("pipes", source._id, { contingencyPipeId: undefined });
   }
   if (command.contingencyPipeId !== undefined) {
     await assertContingencyTarget(ctx, userId, childId, command.contingencyPipeId);

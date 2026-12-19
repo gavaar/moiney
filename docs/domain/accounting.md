@@ -161,9 +161,12 @@ pending values are not reconstructed, because history does not record whether
 an effect crossed a rule boundary. New pipes write explicit zero; legacy pipes
 read as zero without a data reset or monetary backfill.
 
-When a leaf becomes a parent, settle its balance as
-`fed + (pendingFedAdjustment ?? 0) - spent`, then clear `spent` and
-`pendingFedAdjustment` before child allocation. Editing a legacy pay-by-transfer
+When a leaf gains its first child, its own capacity resets to zero and its
+children determine its total capacity. Normal allocation redistributes existing
+`fed` across the tree. The new parent keeps its own `spent` and
+`pendingFedAdjustment` until [monthly settlement](#d020-childless-root-settlement).
+
+Editing a legacy pay-by-transfer
 transaction applies only its value difference under this model, preserving its
 pre-edit logical balance while making the new adjustment explicit. Reassigning
 roles follows the user-directed current-period corrections in

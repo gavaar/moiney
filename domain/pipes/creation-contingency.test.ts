@@ -12,6 +12,17 @@ describe("creation contingency preview", () => {
   it("uses post-creation topology after owner and incoming contingency resets", () => {
     expect(previewChildContingencyOptions(pipes, "owner")).toEqual(["former-source", "reserve"]);
   });
+  it("releases every source of the new parent but keeps unrelated coverage in place", () => {
+    const shared = [
+      { id: "root" },
+      { id: "owner", parentId: "root" },
+      { id: "a", parentId: "root", contingencyPipeId: "owner" },
+      { id: "b", parentId: "root", contingencyPipeId: "owner" },
+      { id: "c", parentId: "root", contingencyPipeId: "reserve" },
+      { id: "reserve", parentId: "root" },
+    ];
+    expect(previewChildContingencyOptions(shared, "owner")).toEqual(["a", "b", "reserve"]);
+  });
   it.each(["instant_settlement"] as const)("has no eligible contingency for %s", rule => {
     expect(previewChildContingencyOptions(pipes, "owner", rule)).toEqual([]);
   });

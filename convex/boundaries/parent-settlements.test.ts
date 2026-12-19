@@ -31,7 +31,12 @@ async function setup() {
 }
 
 it("schedules roots and intermediate parents on the first of the month without restarting a due schedule for another child", async () => {
-  const { t, auth, root, parent } = await setup();
+  const { t, auth, root, parent, leaf } = await setup();
+  expect(await t.run(ctx => ctx.db.get("pipes", leaf))).toMatchObject({ parentId: parent, capacity: 100 });
+  const formerLeaf = await t.run(ctx => ctx.db.get("pipes", parent));
+  expect(formerLeaf).toMatchObject({ capacity: 0, rule: "cron", cronInterval: monthly, cronNextDate: due });
+  expect(formerLeaf?.capUpdateValue).toBeUndefined();
+
   vi.setSystemTime(due + 1);
   await auth.mutation(api.pipes.addPipe, { parentId: parent, name: "Tea", icon: "cafe", priority: 0, capacity: 50 });
   for (const id of [root, parent]) {
@@ -40,6 +45,43 @@ it("schedules roots and intermediate parents on the first of the month without r
     expect(pipe?.capUpdateValue).toBeUndefined();
     await expect(auth.mutation(api.pipes.executePipeRuleNow, { pipeId: id })).rejects.toThrow("RULE_REQUIRES_LEAF");
   }
+});
+
+it.each([
+  { spent: 30, pendingFedAdjustment: 10, transfer: -20 },
+  { spent: -30, pendingFedAdjustment: -10, transfer: 20 },
+])("redistributes funding when adding a first child but keeps $spent cents on the owner until month start", async ({
+  spent, pendingFedAdjustment, transfer,
+}) => {
+  const { t, auth, parent, leaf } = await setup();
+  const sibling = await auth.mutation(api.pipes.addPipe, {
+    parentId: parent, name: "Tea", icon: "cafe", priority: 3, capacity: 100,
+  });
+  await t.run(ctx => ctx.db.patch("pipes", leaf, { fed: 100, spent, pendingFedAdjustment }));
+  const child = await auth.mutation(api.pipes.addPipe, {
+    parentId: leaf, name: "Beans", icon: "cafe", priority: 1, capacity: 40,
+  });
+
+  expect(await t.run(ctx => ctx.db.get("pipes", leaf))).toMatchObject({
+    capacity: 0, fed: 0, spent, pendingFedAdjustment, cronNextDate: due,
+  });
+  expect(await t.run(ctx => ctx.db.get("pipes", child))).toMatchObject({ fed: 40, spent: 0 });
+  expect(await t.run(ctx => ctx.db.get("pipes", sibling))).toMatchObject({ fed: 60 });
+  const catalog = await auth.query(api.pipes.getPipes, {});
+  expect(catalog.find(pipe => pipe._id === parent)).toMatchObject({
+    capacity: 140, fed: 100, spent, pendingFedAdjustment,
+  });
+
+  await t.mutation(internal.pipes.runDailyAccounting, { now: due });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  const history = await auth.query(api.events.latest, {});
+  expect(history.filter(e => e.type === "settlement" && e.pipeId === leaf)).toMatchObject([{
+    occurredAt: due, before: { spent, pendingFedAdjustment },
+    parentTransfer: { pipeId: parent, amountCents: transfer },
+  }]);
+  expect(await t.run(ctx => ctx.db.get("pipes", leaf))).toMatchObject({
+    spent: 0, pendingFedAdjustment: 0, cronNextDate: next,
+  });
 });
 
 it.each([

@@ -57,8 +57,12 @@ describe("contextual child creation", () => {
     click("Next step");
     expect(screen.queryByRole("alert")).toBeNull();
     click("Next step");
-    expect(screen.getAllByRole("alert").some(warning => warning.textContent?.includes("lose its ability to record expenses"))).toBe(true);
-    expect(screen.getAllByRole("alert").some(warning => /monthly settlement/i.test(warning.textContent ?? ""))).toBe(true);
+    const warnings = screen.getAllByRole("alert").map(warning => warning.textContent).join(" ");
+    expect(warnings).toMatch(/own capacity.*zero.*total capacity.*children/i);
+    expect(warnings).toMatch(/funds.*move.*priority/i);
+    expect(warnings).toMatch(/spending.*refunds.*adjustments stay.*Wallet.*until monthly settlement/i);
+    expect(warnings).toMatch(/first of each month at 05:00 UTC.*replaces.*scheduled deletion/i);
+    expect(warnings).toMatch(/no longer record expenses.*send transfers.*settle it manually/i);
     expect(screen.queryByRole("button", { name: "Dismiss warning" })).toBeNull();
     const checkbox = screen.getByRole("checkbox", { name: "I understand" });
     for (const warning of screen.getAllByRole("alert")) {
@@ -68,6 +72,13 @@ describe("contextual child creation", () => {
     click("Owner pipe"); click("Savings");
     // Savings already has a child, so no transition warnings are needed.
     expect(screen.getByLabelText("Step 1 of 2")).toBeTruthy();
+  });
+
+  it("names the donor whose coverage the owner loses on its first child", () => {
+    catalog.allPipes = [{ ...owner, parentId: otherId, contingencyPipeId: nested.id }, other, nested];
+    renderModal("Manual");
+    click("Next step"); click("Next step");
+    expect(screen.getByText(/'Nested' will stop protecting 'Wallet'/)).toBeTruthy();
   });
 
   it("offers future-child contingency and submits atomically from the owner page without Run now", async () => {
