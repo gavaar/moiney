@@ -4,14 +4,14 @@ import {
   allocateContingencyCoverage,
   recalculatePipes,
 } from "../../../domain/pipes";
-import { countDueCronOccurrences } from "../../../domain/scheduling";
+import { dueCronOccurrences, scheduledRules } from "../../../domain/pipes/scheduledRules";
+import { deferForMonthlyCapture } from "../monthlyCapture";
 import { MAX_PIPES_PER_USER } from "../constants";
 import { recordSettlementHistory } from "../events/settlement";
-import { ConvexError } from "convex/values";
+import { loadAccountPipes } from "./snapshot";
 import { planSettlement, type SettlementOutcome } from "./settlementPlan";
 import {
   planContingencyCoverage,
-  preparePipeContingencyEligibility,
   type ContingencyPlan,
 } from "./contingency";
 
@@ -47,12 +47,6 @@ type CronAccountingPatch = Partial<
   >
 >;
 
-type PipeRootIndex = {
-  originalById: Map<Id<"pipes">, Doc<"pipes">>;
-  rootByPipeId: Map<Id<"pipes">, Id<"pipes">>;
-  pipesByRoot: Map<Id<"pipes">, Doc<"pipes">[]>;
-};
-
 function groupCandidatesByUser(
   candidates: Doc<"pipes">[],
 ): Map<Id<"users">, Doc<"pipes">[]> {
@@ -63,46 +57,6 @@ function groupCandidatesByUser(
     grouped.set(candidate.userId, userCandidates);
   }
   return grouped;
-}
-
-function indexPipesByRoot(pipes: Doc<"pipes">[]): PipeRootIndex {
-  const originalById = new Map(pipes.map((pipe) => [pipe._id, pipe]));
-  const rootByPipeId = new Map<Id<"pipes">, Id<"pipes">>();
-
-  const rootOf = (pipeId: Id<"pipes">): Id<"pipes"> => {
-    const cached = rootByPipeId.get(pipeId);
-    if (cached) return cached;
-
-    const path: Id<"pipes">[] = [];
-    const visited = new Set<Id<"pipes">>();
-    let currentId = pipeId;
-    while (!visited.has(currentId)) {
-      const knownRoot = rootByPipeId.get(currentId);
-      if (knownRoot) {
-        currentId = knownRoot;
-        break;
-      }
-
-      visited.add(currentId);
-      path.push(currentId);
-      const current = originalById.get(currentId);
-      if (!current?.parentId || !originalById.has(current.parentId)) break;
-      currentId = current.parentId;
-    }
-
-    for (const id of path) rootByPipeId.set(id, currentId);
-    return currentId;
-  };
-
-  const pipesByRoot = new Map<Id<"pipes">, Doc<"pipes">[]>();
-  for (const pipe of pipes) {
-    const rootId = rootOf(pipe._id);
-    const rootPipes = pipesByRoot.get(rootId) ?? [];
-    rootPipes.push(pipe);
-    pipesByRoot.set(rootId, rootPipes);
-  }
-
-  return { originalById, rootByPipeId, pipesByRoot };
 }
 
 function buildAccountingPatch(
@@ -122,66 +76,17 @@ function buildAccountingPatch(
   return patch;
 }
 
-function countDueOccurrences(pipe: Doc<"pipes">, now: number): number {
-  if (
-    pipe.rule !== "cron" ||
-    pipe.cronNextDate == null ||
-    !Number.isFinite(pipe.cronNextDate) ||
-    !pipe.cronInterval ||
-    !Number.isSafeInteger(pipe.cronInterval.interval) ||
-    pipe.cronInterval.interval <= 0
-  ) {
-    return 0;
-  }
-  return countDueCronOccurrences(
-    pipe.cronNextDate,
-    pipe.cronInterval.interval,
-    pipe.cronInterval.unit,
-    now,
-  );
-}
+type RuleSchedule = ReturnType<typeof scheduledRules<Doc<"pipes">>>;
 
 function calculateUserCronPlan(
   pipes: Doc<"pipes">[],
   now: number,
+  { groups, affectedTrees }: RuleSchedule,
 ): { patches: Map<Id<"pipes">, CronAccountingPatch>; settlements: SettlementOutcome[] } {
-  const { originalById, rootByPipeId, pipesByRoot } = indexPipesByRoot(pipes);
-  const workingById = new Map(
-    pipes.map((pipe) => [pipe._id, { ...pipe } as Doc<"pipes">]),
-  );
-  const blockedRoots = new Set<Id<"pipes">>();
-  for (const [rootId, rootPipes] of pipesByRoot) {
-    if (rootPipes.some((pipe) => pipe.deletionJobId)) {
-      blockedRoots.add(rootId);
-    }
-  }
-
-  const affectedRoots = new Set<Id<"pipes">>();
+  const workingById = new Map(pipes.map(pipe => [pipe._id, pipe]));
   const settlements: SettlementOutcome[] = [];
-  const eligible = preparePipeContingencyEligibility(pipes);
-  // Query pages are only user triggers. The bounded snapshot owns complete groups.
-  const due = pipes
-    .map(pipe => ({ pipe, occurrences: countDueOccurrences(pipe, now) }))
-    .filter(({ pipe, occurrences }) => occurrences > 0 && !blockedRoots.has(rootByPipeId.get(pipe._id)!))
-    .sort(({ pipe: a }, { pipe: b }) =>
-      a.cronNextDate! - b.cronNextDate! || a.priority - b.priority || (a._id < b._id ? -1 : a._id > b._id ? 1 : 0));
-  const groups = new Map<string, typeof due>();
-  for (const entry of due) {
-    const key = `${entry.pipe.cronNextDate}:${entry.pipe.priority}`;
-    const group = groups.get(key) ?? [];
-    group.push(entry);
-    groups.set(key, group);
-  }
-  for (const group of groups.values()) {
-    const claimsByDonor = new Map<Id<"pipes">, Doc<"pipes">[]>();
-    for (const { pipe } of group) {
-      const donorId = pipe.contingencyPipeId;
-      if (!donorId || !eligible(pipe._id).includes(donorId)) continue;
-      const claims = claimsByDonor.get(donorId) ?? [];
-      claims.push(workingById.get(pipe._id)!);
-      claimsByDonor.set(donorId, claims);
-    }
-    const coveragePlans = new Map<Id<"pipes">, ContingencyPlan>();
+  const coveragePlans = new Map<Id<"pipes">, ContingencyPlan>();
+  for (const { entries, claimsByDonor } of groups) {
     for (const [donorId, claims] of claimsByDonor) {
       const allocated = allocateContingencyCoverage(
         claims.map(({ _id, capacity, spent, rule }) => ({ sourceId: _id, capacity, spent, rule })),
@@ -198,7 +103,7 @@ function calculateUserCronPlan(
       }
     }
     // All coverage in this group precedes rule execution, including a due donor's.
-    for (const { pipe, occurrences } of group) {
+    for (const { pipe, occurrences } of entries) {
       const current = workingById.get(pipe._id)!;
       const plan = planSettlement(current, coveragePlans.get(pipe._id), { now, occurrences });
       const parent = plan.parentId ? workingById.get(plan.parentId) : undefined;
@@ -206,12 +111,11 @@ function calculateUserCronPlan(
       if (updatedParent) workingById.set(updatedParent._id, updatedParent);
       workingById.set(current._id, outcome.after);
       settlements.push(outcome);
-      affectedRoots.add(rootByPipeId.get(current._id)!);
     }
   }
 
-  for (const rootId of affectedRoots) {
-    const tree = pipesByRoot.get(rootId) ?? [];
+  const patches = new Map<Id<"pipes">, CronAccountingPatch>();
+  for (const tree of affectedTrees) {
     const recalculated = recalculatePipes(
       tree.map((pipe) => workingById.get(pipe._id)!),
     );
@@ -219,18 +123,26 @@ function calculateUserCronPlan(
       const current = workingById.get(update._id);
       if (current) workingById.set(update._id, { ...current, fed: update.fed });
     }
-  }
-
-  const patches = new Map<Id<"pipes">, CronAccountingPatch>();
-  for (const rootId of affectedRoots) {
-    for (const pipe of pipesByRoot.get(rootId) ?? []) {
-      const before = originalById.get(pipe._id)!;
-      const after = workingById.get(pipe._id)!;
-      const patch = buildAccountingPatch(before, after);
-      if (Object.keys(patch).length > 0) patches.set(pipe._id, patch);
+    for (const before of tree) {
+      const patch = buildAccountingPatch(before, workingById.get(before._id)!);
+      if (Object.keys(patch).length > 0) patches.set(before._id, patch);
     }
   }
   return { patches, settlements };
+}
+
+export async function settleDueRecurringRules(
+  ctx: MutationCtx,
+  pipes: Doc<"pipes">[],
+  now: number,
+  schedule = scheduledRules(pipes, now),
+) {
+  if (!schedule.groups.length) return;
+  const { patches, settlements } = calculateUserCronPlan(pipes, now, schedule);
+  for (const settlement of settlements) {
+    await recordSettlementHistory(ctx, settlement, "cron", now);
+  }
+  await Promise.all([...patches].map(([pipeId, patch]) => ctx.db.patch("pipes", pipeId, patch)));
 }
 
 async function loadCronCandidates(
@@ -284,10 +196,9 @@ export async function runDueCronRulesOperation(
   const now = args.now ?? Date.now();
   const { candidates, cursor } = await loadCronCandidates(ctx, args, now);
   const grouped = groupCandidatesByUser(
-    candidates.filter((candidate) => countDueOccurrences(candidate, now) > 0),
+    candidates.filter((candidate) => dueCronOccurrences(candidate, now) > 0),
   );
   const deferredPipeIds: Id<"pipes">[] = [];
-  const patches = new Map<Id<"pipes">, CronAccountingPatch>();
   let snapshotPipeCount = 0;
 
   for (const [userId, userCandidates] of grouped) {
@@ -300,27 +211,12 @@ export async function runDueCronRulesOperation(
       continue;
     }
 
-    const userPipes = await ctx.db
-      .query("pipes")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .take(MAX_PIPES_PER_USER + 1);
-    if (userPipes.length > MAX_PIPES_PER_USER) throw new ConvexError({ code: "PIPE_LIMIT_REACHED" });
+    if (await deferForMonthlyCapture(ctx, userId, now)) continue;
+    const userPipes = await loadAccountPipes(ctx, userId);
     snapshotPipeCount += userPipes.length;
 
-    const plan = calculateUserCronPlan(userPipes, now);
-    for (const [pipeId, patch] of plan.patches) {
-      patches.set(pipeId, patch);
-    }
-    for (const settlement of plan.settlements) {
-      await recordSettlementHistory(ctx, settlement, "cron", now);
-    }
+    await settleDueRecurringRules(ctx, userPipes, now);
   }
-
-  await Promise.all(
-    [...patches].map(([pipeId, patch]) =>
-      ctx.db.patch("pipes", pipeId, patch),
-    ),
-  );
 
   if (deferredPipeIds.length > 0 || cursor !== undefined) {
     await scheduleContinuation(ctx, {

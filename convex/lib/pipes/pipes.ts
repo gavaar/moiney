@@ -25,6 +25,8 @@ export async function executePipeRule(
     now?: number;
     pipe?: Doc<"pipes">;
     cause?: SettlementCause;
+    /** Complete account state immediately before this settlement. */
+    snapshot?: readonly Doc<"pipes">[];
   } = {},
 ) {
   const { now = Date.now(), pipe: cachedPipe } = opts;
@@ -32,7 +34,7 @@ export async function executePipeRule(
   if (!pipe) throw new Error("Pipe not found");
 
   const cause = opts.cause ?? (pipe.rule === "spend_overflow" ? "spend_overflow" : undefined);
-  const contingency = cause ? await applyContingencyCoverage(ctx, pipe) : undefined;
+  const contingency = cause ? await applyContingencyCoverage(ctx, pipe, opts.snapshot) : undefined;
   const plan = planSettlement(pipe, contingency, { now });
   const parent = plan.parentId ? await ctx.db.get("pipes", plan.parentId) : null;
   const { patch, updatedParent, outcome } = plan.resolve(parent);

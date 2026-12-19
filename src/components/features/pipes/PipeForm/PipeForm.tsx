@@ -31,11 +31,9 @@ function buildWarnings(owner: PipeModel | undefined, all: PipeModel[]) {
   const ownerNoCurrentChildren = all.find(item => item.parentId === owner.id) === undefined;
 
   if (ownerNoCurrentChildren) {
-    warnings.push(`This pipe will become an intermediate pipe.
-It will group and allocate money to it's children, but won't run any rules itself.`);
-    warnings.push(`Adding a child turns '${owner.name}' into an intermediate pipe.
-It will lose its ability to record expenses, send transfers, or run its own settlement rule.`);
-    warnings.push(`After submit '${owner.name}' will be settled and leftover values will cascade to the new child, returning leftovers to parent`);
+    warnings.push(`Adding a child turns '${owner.name}' into a parent. It will lose its ability to record expenses or send transfers.`);
+    warnings.push(`Monthly settlement on the first of each month at 05:00 UTC replaces any current rule or scheduled deletion. You can no longer run settlement manually.`);
+    warnings.push(`When you submit, '${owner.name}' will settle its current balance and redistribute funds to its children.`);
 
     if (ownerContingencyPipe) {
       warnings.push(`The owner will lose it's protection from '${ownerContingencyPipe.name}'. If you require this from the child, add a contingency to it.`);

@@ -41,9 +41,9 @@ can change behavior but not ownership or root/source type; details, capacity, ru
 and contingency changes are saved atomically. Unchanged fields and rules are omitted so unrelated edits cannot
 overwrite live accounting or restart schedules. When capacity and a backdated cron
 rule change together, accrued credit is applied after the entered capacity.
-Adding a child clears the owner's rule and all its options, including scheduled
-deletion. The creation wizard explains that rules must be added to children.
-Roots obey the [D020 invariant](#d020-childless-root-settlement).
+Adding the first child replaces the owner's leaf rule, including any scheduled
+deletion, with [monthly parent settlement](#d020-childless-root-settlement).
+Further children preserve the next occurrence, even if it is overdue.
 
 After [contingency coverage](#d023-settlement-time-contingency-coverage),
 settlement computes the pipe's own signed balance as
@@ -119,10 +119,14 @@ integer-cent remainders go to ascending source IDs, independent of input order.
 The scheduler owns grouping by occurrence, priority, and donor; the allocator
 must not combine unrelated groups. Duplicate source claims are invalid.
 
-Recurring-settlement groups run in ascending occurrence date, then ascending priority.
-Coverage for the complete group is applied before its settlement rules, including
-a donor's own scheduled rule when it is in that group. Earlier groups consume
-liquidity before later groups; redistribution follows all scheduled rule effects.
+Recurring settlements run by ascending occurrence date. At the same occurrence,
+deeper pipes settle first, followed by ascending priority and pipe ID within
+each depth. This lets a parent settle the signed changes from its children
+along with its own balance. Redistribution follows all recurring rules.
+
+Claims on one donor at the same occurrence and priority share a single allocation
+across depths. Reserve those shares when the first matching group runs, before
+executing any rule in that group, including the donor's own settlement.
 A cron query page triggers a bounded account snapshot rather than limiting its
 claimants, so pagination cannot split a sharing group. Frozen accounting trees
 retain their due schedules without coverage or settlement writes.
@@ -217,18 +221,16 @@ principal backfill is required for pre-boiler data.
 
 Status: Implemented
 
-A childless root always uses `instant_settlement`, without capacity-update options,
-so spending consolidates immediately. Other settlement behaviors belong to inner
-pipes, not root feeds or boilers. Existing roots are normalized without executing
-settlement or changing monetary fields. Root editors expose presentation, not
-opening balances, contributed principal, capacity, or rule selection. Adding the
-first child settles the former leaf under [D012](#d012-pay-by-transfer-liquidity-and-logical-spending)
-and clears its rule and rule options. Deletion finalization restores
-`instant_settlement` when deleting the final child makes a root childless.
-Nested pipes do not receive this topology-driven default. Roots with children are
-ruleless; intermediate pipes group and allocate money but cannot originate new
-expenses or transfers or execute a settlement rule of their own. Root parents can
-still receive money under the normal root transaction rules.
+A childless root uses `instant_settlement` without a capacity update. Deletion
+finalization restores that rule when the root loses its final child. Root editors
+expose presentation only. A root can still receive funding while it has children.
+
+Roots and intermediate pipes with children use a monthly `cron` reset without a
+capacity update. The first occurrence is the next first of the month at 05:00 UTC.
+The [first-child transition](#d012-pay-by-transfer-liquidity-and-logical-spending)
+applies when a leaf becomes a parent. Parents cannot originate new expenses or
+transfers, configure their own rule, or request manual settlement. Scheduled
+settlement uses [the pipe's own values](#d008-rule-execution-and-cap-update).
 
 ## D022: Self-destruct Rules
 
@@ -258,9 +260,16 @@ Progress is elapsed time over the stored duration, clamped to zero through one;
 it stays full while an overdue deletion is pending. One focused list clock
 updates its timed icons once per minute.
 
-The daily 06:00 UTC rule workflow processes recurring settlement before scanning
-due self-destruct deadlines through the existing rule/date index. Each due pipe first
-applies eligible contingency coverage, then settles, then enters
+The daily 05:00 UTC workflow uses one execution clock through pagination,
+settlement and automatic deletion. Each account waits for its own
+[monthly capture](reporting.md#d016-monthly-spending-statistics) when due.
+Individual rule dates and intervals still determine which pipes run.
+Recurring settlements wait in a tree with due self-destructs. Other unfrozen
+trees can proceed independently. Due deletions
+run in deadline order, breaking ties by deepest pipe, then ascending priority
+and ID. After the last deletion, recurring rules use the original execution
+clock and the surviving balances. Each due self-destruct first applies eligible
+contingency coverage, then settles, then enters
 the [D002 deletion job](deletion.md#d002-pipe-deletion-and-transaction-history)
 with history preservation enabled. Settlement and deletion planning/freezing are
 atomic; the deletion balance uses the post-coverage, post-settlement snapshot.

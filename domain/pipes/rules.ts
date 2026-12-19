@@ -1,5 +1,5 @@
 import { assertAmountLimit } from "../money";
-import { computeCronNextDate, countDueCronOccurrences, type CronUnit } from "../scheduling";
+import { CRON_ANCHOR_HOUR, computeCronNextDate, countDueCronOccurrences, type CronUnit } from "../scheduling";
 
 export type PipeRule = "spend_overflow" | "instant_settlement" | "cron" | "self_destruct";
 export type RuleConfiguration = {
@@ -20,9 +20,20 @@ export type PipeRulePatch = Partial<RuleState>;
 export class RuleConfigurationError extends Error {}
 const DAY_MS = 86400000;
 
+export function monthlyParentRule(now: number) {
+  const date = new Date(now);
+  const first = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  return {
+    rule: "cron",
+    capUpdateValue: undefined,
+    cronNextDate: computeCronNextDate(first, 1, "months", now),
+    cronInterval: { interval: 1, unit: "months" },
+  } as const;
+}
+
 export function selfDestructDeadline(date: number): number {
   const day = new Date(date);
-  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 5);
+  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), CRON_ANCHOR_HOUR);
 }
 
 export function selfDestructProgress(deadline: number, intervalDays: number, now: number): number {

@@ -267,3 +267,21 @@ it("defers a fifth maximum-size account, then completes without duplicate covera
     expect(history[0]).toMatchObject({ coverage: { amountCents: 1000 } });
   }
 });
+
+it("shares one donor equally across same-priority claims at different depths", async () => {
+  const { t, auth, userId, root, sources } = await setup([1000, 1000], 800);
+  await t.run(async ctx => {
+    const parentId = await ctx.db.insert("pipes", {
+      userId, parentId: root, name: "Group", icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0,
+      rule: "cron", cronNextDate: occurrence, cronInterval: { interval: 1, unit: "months" },
+    });
+    await ctx.db.patch("pipes", sources[1], { parentId });
+  });
+  await t.mutation(internal.pipes.runDueCronRules, { now });
+  for (const pipeId of sources) {
+    expect(await auth.query(api.events.latest, { pipeId })).toMatchObject([
+      { type: "settlement", coverage: { amountCents: 400 } },
+    ]);
+  }
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+});

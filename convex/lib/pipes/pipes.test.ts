@@ -1072,11 +1072,10 @@ describe("computeElapsedIntervals", () => {
 
 describe("computeCronIntervalProgress", () => {
   const DAY = 24 * 60 * 60 * 1000;
-  const EXECUTION_DELAY = 60 * 60 * 1000;
 
   it("returns 0 at the start of the effective interval", () => {
-    const cronNextDate = Date.UTC(2026, 6, 10, 12);
-    const startOfInterval = cronNextDate - 7 * DAY + EXECUTION_DELAY;
+    const cronNextDate = Date.UTC(2026, 6, 10, 5);
+    const startOfInterval = cronNextDate - 7 * DAY;
 
     expect(
       computeCronIntervalProgress(cronNextDate, 7, "days", startOfInterval),
@@ -1084,32 +1083,32 @@ describe("computeCronIntervalProgress", () => {
   });
 
   it("returns the fraction of a day interval elapsed", () => {
-    const cronNextDate = Date.UTC(2026, 6, 10, 12);
-    const now = Date.UTC(2026, 6, 6, 12);
+    const cronNextDate = Date.UTC(2026, 6, 10, 5);
+    const now = Date.UTC(2026, 6, 6, 5);
 
     expect(computeCronIntervalProgress(cronNextDate, 7, "days", now)).toBeCloseTo(
-      71 / 144,
+      72 / 144,
       5,
     );
   });
 
-  it("returns 1 at cronNextDate before the rule executes an hour later", () => {
-    const cronNextDate = Date.UTC(2026, 6, 10, 12);
+  it("returns 1 at cronNextDate while awaiting settlement", () => {
+    const cronNextDate = Date.UTC(2026, 6, 10, 5);
 
     expect(computeCronIntervalProgress(cronNextDate, 7, "days", cronNextDate)).toBe(1);
   });
 
-  it("returns 0 exactly one hour after cronNextDate when the rule executes", () => {
-    const cronNextDate = Date.UTC(2026, 6, 10, 12);
+  it("stays full past the deadline until the schedule advances", () => {
+    const cronNextDate = Date.UTC(2026, 6, 10, 5);
 
     expect(
-      computeCronIntervalProgress(cronNextDate, 7, "days", cronNextDate + EXECUTION_DELAY),
-    ).toBe(0);
+      computeCronIntervalProgress(cronNextDate, 7, "days", cronNextDate + DAY),
+    ).toBe(1);
   });
 
   it("returns 1 throughout the last 24 hours before the rule executes", () => {
-    const cronNextDate = Date.UTC(2026, 6, 10, 12);
-    const startOfFullWindow = cronNextDate - DAY + EXECUTION_DELAY;
+    const cronNextDate = Date.UTC(2026, 6, 10, 5);
+    const startOfFullWindow = cronNextDate - DAY;
 
     expect(
       computeCronIntervalProgress(cronNextDate, 7, "days", startOfFullWindow),
@@ -1118,46 +1117,46 @@ describe("computeCronIntervalProgress", () => {
   });
 
   it("returns the fraction elapsed in the new cycle after the rule executes", () => {
-    const cronNextDate = Date.UTC(2026, 6, 10, 12);
-    const now = Date.UTC(2026, 6, 11, 12);
+    const cronNextDate = Date.UTC(2026, 6, 10, 5);
+    const now = Date.UTC(2026, 6, 11, 5);
 
-    expect(computeCronIntervalProgress(cronNextDate, 7, "days", now)).toBeCloseTo(
-      23 / 144,
+    expect(computeCronIntervalProgress(cronNextDate + 7 * DAY, 7, "days", now)).toBeCloseTo(
+      24 / 144,
       5,
     );
   });
 
   it("returns the fraction of a monthly interval elapsed", () => {
-    const cronNextDate = Date.UTC(2026, 6, 15, 12);
-    const now = Date.UTC(2026, 6, 1, 12);
+    const cronNextDate = Date.UTC(2026, 6, 15, 5);
+    const now = Date.UTC(2026, 6, 1, 5);
 
     expect(
       computeCronIntervalProgress(cronNextDate, 1, "months", now),
-    ).toBeCloseTo(0.55477, 4);
+    ).toBeCloseTo(16 / 29, 4);
   });
 
   it("uses the calendar-accurate previous occurrence (variable month lengths)", () => {
     // next occurrence Mar 31, previous occurrence Feb 28 (Feb has 28 days)
-    const cronNextDate = Date.UTC(2026, 2, 31, 12);
-    const now = Date.UTC(2026, 2, 14, 12);
+    const cronNextDate = Date.UTC(2026, 2, 31, 5);
+    const now = Date.UTC(2026, 2, 14, 5);
 
     expect(
       computeCronIntervalProgress(cronNextDate, 1, "months", now),
-    ).toBeCloseTo(0.47043, 4);
+    ).toBeCloseTo(14 / 30, 4);
   });
 
   it("returns the fraction of a yearly interval elapsed", () => {
-    const cronNextDate = Date.UTC(2027, 0, 1, 12);
-    const now = Date.UTC(2026, 6, 2, 12);
+    const cronNextDate = Date.UTC(2027, 0, 1, 5);
+    const now = Date.UTC(2026, 6, 2, 5);
 
     expect(
       computeCronIntervalProgress(cronNextDate, 1, "years", now),
-    ).toBeCloseTo(0.50029, 4);
+    ).toBeCloseTo(182 / 364, 4);
   });
 
   it("clamps to 0 before the start of the interval", () => {
-    const cronNextDate = Date.UTC(2026, 6, 15, 12);
-    const now = Date.UTC(2026, 5, 14, 12);
+    const cronNextDate = Date.UTC(2026, 6, 15, 5);
+    const now = Date.UTC(2026, 5, 14, 5);
 
     expect(computeCronIntervalProgress(cronNextDate, 1, "months", now)).toBe(0);
   });

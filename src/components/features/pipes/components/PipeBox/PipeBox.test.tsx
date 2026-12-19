@@ -70,8 +70,9 @@ describe("PipeBox", () => {
   });
 
   it.each([
-    { now: Date.UTC(2026, 6, 6, 12), nextDate: Date.UTC(2026, 6, 10, 12), progress: 71 / 144 },
-    { now: Date.UTC(2026, 6, 10, 6), nextDate: Date.UTC(2026, 6, 10, 5), progress: 0 },
+    { now: Date.UTC(2026, 6, 6, 5), nextDate: Date.UTC(2026, 6, 10, 5), progress: 0.5 },
+    { now: Date.UTC(2026, 6, 10, 6), nextDate: Date.UTC(2026, 6, 10, 5), progress: 1 },
+    { now: Date.UTC(2026, 6, 10, 5), nextDate: Date.UTC(2026, 6, 17, 5), progress: 0 },
   ])("shows timed rule progress of $progress for the current interval", ({ now, nextDate, progress }) => {
     render(
       <PipeBox

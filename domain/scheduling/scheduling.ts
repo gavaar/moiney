@@ -1,7 +1,19 @@
 export type CronUnit = "days" | "months" | "years";
 
-const CRON_ANCHOR_HOUR = 5;
-const CRON_EXECUTION_DELAY = 60 * 60 * 1000;
+export const CRON_ANCHOR_HOUR = 5;
+
+/** The report covers the previous calendar month, even when capture runs late. */
+export function monthlyCaptureWindow(now: number) {
+  const date = new Date(now);
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  return {
+    periodStart: Date.UTC(year, month - 1, 1),
+    periodEnd: Date.UTC(year, month, 1),
+    cutoff: Date.UTC(year, month, 1, CRON_ANCHOR_HOUR),
+    firstDay: date.getUTCDate() === 1,
+  };
+}
 
 export function computeElapsedIntervals(
   starting: number,
@@ -135,10 +147,7 @@ export function computeCronIntervalProgress(
   const fillSpan = stepDuration - fullWindow;
   if (fillSpan <= 0) return 1;
 
-  const startOfInterval = cronNextDate - stepDuration + CRON_EXECUTION_DELAY;
-  const elapsed = now - startOfInterval;
-  if (elapsed < 0) return 0;
-
-  const cycleElapsed = elapsed % stepDuration;
-  return Math.min(1, cycleElapsed / fillSpan);
+  // The persisted next occurrence advances only after the account actually settles.
+  const elapsed = now - (cronNextDate - stepDuration);
+  return Math.max(0, Math.min(1, elapsed / fillSpan));
 }

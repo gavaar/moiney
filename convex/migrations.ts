@@ -1,3 +1,4 @@
+import { monthlyParentRule } from "../domain/pipes/rules";
 import { Migrations } from "@convex-dev/migrations";
 import { components } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
@@ -33,5 +34,22 @@ export const m20261025NormalizeRootRules = migrations.define({
       cronInterval: undefined,
       contingencyPipeId: undefined,
     });
+  },
+});
+
+/**
+ * Run after root normalization and active deletions. Never restart a live schedule.
+ * Dry run: bunx convex run migrations:m20261219_170000_scheduleParentRules '{"dryRun":true}'
+ * Apply:   bunx convex run migrations:m20261219_170000_scheduleParentRules '{"dryRun":false}'
+ */
+export const m20261219_170000_scheduleParentRules = migrations.define({
+  table: "pipes",
+  batchSize: 50,
+  migrateOne: async (ctx, pipe) => {
+    if (pipe.rule !== undefined) return;
+    const child = await ctx.db.query("pipes").withIndex("by_parentId", q => q.eq("parentId", pipe._id)).first();
+    if (!child) return;
+    if (pipe.deletionJobId) throw new Error("Finish pipe deletion before scheduling parent rules");
+    await ctx.db.patch("pipes", pipe._id, monthlyParentRule(Date.now()));
   },
 });

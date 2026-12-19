@@ -464,6 +464,12 @@ describe("runDueCronRules", () => {
     capacity: 1000,
   };
 
+  function withCapturedReport(query: () => unknown) {
+    return (table: string) => table === "monthlySpendingStats"
+      ? { withIndex: () => ({ unique: async () => ({ periodStart: Date.UTC(2026, 4, 1) }) }) }
+      : query();
+  }
+
   function mockQueryChain(pipes: any[]) {
     const calls: any[] = [];
     const q: any = {
@@ -509,7 +515,7 @@ describe("runDueCronRules", () => {
   it("queries the by_rule_cronNextDate index for cron pipes due before end of today", async () => {
     const { calls, query } = mockQueryChain([dueToday]);
     const ctx = mockCtx();
-    ctx.db.query = query;
+    ctx.db.query = withCapturedReport(query);
     ctx.db.get.mockResolvedValue(dueToday);
 
     await (runDueCronRules as any)._handler(ctx, { now: NOW });
@@ -524,7 +530,7 @@ describe("runDueCronRules", () => {
     const laterClock = Date.UTC(2026, 5, 16, 13);
     const { calls, query } = mockQueryChain([dueToday]);
     const ctx = mockCtx();
-    ctx.db.query = query;
+    ctx.db.query = withCapturedReport(query);
     ctx.db.get.mockResolvedValue(dueToday);
     const nowSpy = vi
       .spyOn(Date, "now")
@@ -591,7 +597,7 @@ describe("runDueCronRules", () => {
       }),
     }));
     const ctx = mockCtx();
-    ctx.db.query = query;
+    ctx.db.query = withCapturedReport(query);
     ctx.db.get.mockResolvedValue(root);
 
     await (runDueCronRules as any)._handler(ctx, { now: NOW });
@@ -632,7 +638,7 @@ describe("runDueCronRules", () => {
       }),
     }));
     const ctx = mockCtx();
-    ctx.db.query = query;
+    ctx.db.query = withCapturedReport(query);
 
     await (runDueCronRules as any)._handler(ctx, { now: NOW });
 
@@ -658,7 +664,7 @@ describe("runDueCronRules", () => {
       })),
     }));
     const ctx = mockCtx();
-    ctx.db.query = query;
+    ctx.db.query = withCapturedReport(query);
     ctx.db.get.mockResolvedValue(dueToday);
     ctx.scheduler = scheduler;
 
@@ -713,7 +719,7 @@ describe("runDueCronRules", () => {
       }),
     }));
     const ctx = mockCtx();
-    ctx.db.query = query;
+    ctx.db.query = withCapturedReport(query);
     ctx.scheduler = scheduler;
 
     await (runDueCronRules as any)._handler(ctx, { now: NOW });
@@ -748,7 +754,7 @@ describe("runDueCronRules", () => {
       }),
     }));
     const ctx = mockCtx();
-    ctx.db.query = query;
+    ctx.db.query = withCapturedReport(query);
     ctx.db.get.mockResolvedValue(pendingPipe);
     ctx.scheduler = scheduler;
 
@@ -776,7 +782,7 @@ describe("runDueCronRules", () => {
   it("settles each due pipe from the grouped snapshot", async () => {
     const { query } = mockQueryChain([dueToday]);
     const ctx = mockCtx();
-    ctx.db.query = query;
+    ctx.db.query = withCapturedReport(query);
     ctx.db.get.mockResolvedValue(dueToday);
 
     await (runDueCronRules as any)._handler(ctx, { now: NOW });
@@ -797,7 +803,7 @@ describe("runDueCronRules", () => {
     };
     const { query } = mockQueryChain([stalePipe]);
     const ctx = mockCtx();
-    ctx.db.query = query;
+    ctx.db.query = withCapturedReport(query);
     ctx.db.get.mockResolvedValue(stalePipe);
 
     await (runDueCronRules as any)._handler(ctx, { now: NOW });
@@ -848,7 +854,7 @@ describe("runDueCronRules", () => {
       }),
     }));
     const ctx = mockCtx();
-    ctx.db.query = query;
+    ctx.db.query = withCapturedReport(query);
 
     await (runDueCronRules as any)._handler(ctx, { now: NOW });
 
@@ -900,7 +906,7 @@ describe("addPipe", () => {
     expect(ctx.db.patch).not.toHaveBeenCalled();
   });
 
-  it("clears the parent's rules when adding a child pipe", async () => {
+  it("replaces the former leaf rule with monthly settlement when adding a child", async () => {
     const parentPipe = {
       _id: "parent-1",
       userId: "user-1",
@@ -957,17 +963,9 @@ describe("addPipe", () => {
     const parentPatch = ctx.db.patch.mock.calls.find(
       (call: any[]) => call[0] === "pipes" && call[1] === "parent-1",
     )?.[2];
-    expect(Object.keys(parentPatch)).toEqual([
-      "capacity",
-      "fed",
-      "spent",
-      "pendingFedAdjustment",
-      "rule",
-      "capUpdateValue",
-      "cronNextDate",
-      "cronInterval",
-      "contingencyPipeId",
-    ]);
-    expect(parentPatch).toMatchObject({ capacity: 0, spent: 0 });
+    expect(parentPatch).toMatchObject({
+      capacity: 0, spent: 0, rule: "cron", cronInterval: { interval: 1, unit: "months" },
+    });
+    expect(parentPatch.capUpdateValue).toBeUndefined();
   });
 });

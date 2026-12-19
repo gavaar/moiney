@@ -58,6 +58,7 @@ describe("contextual child creation", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     click("Next step");
     expect(screen.getAllByRole("alert").some(warning => warning.textContent?.includes("lose its ability to record expenses"))).toBe(true);
+    expect(screen.getAllByRole("alert").some(warning => /monthly settlement/i.test(warning.textContent ?? ""))).toBe(true);
     expect(screen.queryByRole("button", { name: "Dismiss warning" })).toBeNull();
     const checkbox = screen.getByRole("checkbox", { name: "I understand" });
     for (const warning of screen.getAllByRole("alert")) {

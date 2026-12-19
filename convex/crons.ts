@@ -1,3 +1,4 @@
+import { CRON_ANCHOR_HOUR } from "../domain/scheduling";
 import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api";
 
@@ -9,16 +10,10 @@ crons.monthly(
   internal.sessions.cleanupExpired,
   {},
 );
-crons.monthly(
-  "capture monthly spending statistics",
-  { day: 1, hourUTC: 5, minuteUTC: 0 },
-  internal.monthlySpendingStats.capturePreviousMonth,
-  {},
-);
 crons.daily(
-  "run due cron rules",
-  { hourUTC: 6, minuteUTC: 0 },
-  internal.pipes.runDueCronRules,
+  "run daily accounting",
+  { hourUTC: CRON_ANCHOR_HOUR, minuteUTC: 0 },
+  internal.pipes.runDailyAccounting,
   {},
 );
 crons.daily(

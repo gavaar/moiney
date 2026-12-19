@@ -46,3 +46,15 @@ export function prepareContingencyEligibility<PipeId extends string>(
       .map(pipe => pipe.id);
   };
 }
+
+export function preparePipeContingencyEligibility<Id extends string>(
+  pipes: readonly { _id: Id; parentId?: Id; rule?: PipeRule; contingencyPipeId?: Id; deletionJobId?: string }[],
+) {
+  return prepareContingencyEligibility(pipes.map(pipe => ({
+    id: pipe._id,
+    parentId: pipe.parentId,
+    rule: pipe.rule,
+    contingencyPipeId: pipe.contingencyPipeId,
+    blocked: pipe.deletionJobId !== undefined,
+  })));
+}

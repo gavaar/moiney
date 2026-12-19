@@ -20,7 +20,7 @@ async function setup() {
 afterEach(() => vi.useRealTimers());
 
 describe("creation-time rules", () => {
-  it("creates the pipe, rule, and history event together and cancels the parent's rule when it gains children", async () => {
+  it("creates the pipe, rule, and history event together and replaces the parent's deletion deadline with monthly settlement", async () => {
     const { t, client, userId, parentId } = await setup();
     const child = await client.mutation(api.pipes.addPipe, {
       parentId,
@@ -39,9 +39,9 @@ describe("creation-time rules", () => {
       q.eq("userId", userId).eq("pipeId", child).eq("type", "pipe_creation")).unique())).not.toBeNull();
     await client.mutation(api.pipes.addPipe, { parentId: child, name: "Meals", icon: "food", priority: 0, capacity: 1000 });
     const formerLeaf = await t.run((ctx) => ctx.db.get("pipes", child));
-    expect(formerLeaf?.rule).toBeUndefined();
-    expect(formerLeaf?.cronNextDate).toBeUndefined();
-    expect(formerLeaf?.cronInterval).toBeUndefined();
+    expect(formerLeaf).toMatchObject({
+      rule: "cron", cronNextDate: Date.UTC(2026, 9, 1, 5), cronInterval: { interval: 1, unit: "months" },
+    });
   });
 
   it("rolls back creation and owner changes when the deadline is not in the future", async () => {

@@ -76,10 +76,18 @@ for their effect on funding.
 
 Status: Implemented
 
-At 05:00 UTC on each month's first day, a bounded scheduled job captures one
-frozen summary per user for the previous UTC calendar month, with inclusive
-start and exclusive end. Users without qualifying activity receive zero-valued
-rows so retries cannot change an originally empty snapshot.
+At 05:00 UTC on each month's first day, the daily accounting workflow captures
+a frozen summary for each account that exists at that cutoff. The report covers
+the previous UTC calendar month, with inclusive start and exclusive end.
+Users without qualifying activity receive zero-valued rows so retries cannot
+change an originally empty snapshot.
+
+Each account's report must be saved before its scheduled settlements or
+self-destructs run. Finishing the user scan alone does not establish completion.
+A saved report allows that account to proceed independently. Later daily runs
+retry a missing report for the previous month before processing due rules.
+Standalone report captures do not trigger rules.
+
 Statistics starts with a live, unsaved report for the current UTC month, followed
 by captured months. The Pipes root bar view also displays this live card by
 default; an account-scoped, device-local Settings checkbox can hide it from Pipes
