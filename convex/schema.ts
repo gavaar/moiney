@@ -89,6 +89,8 @@ export default defineSchema({
     parentPipeId: v.optional(v.id("pipes")),
     deleteTransactions: v.boolean(),
     memberPipeIds: v.array(v.id("pipes")),
+    // Set atomically with the one-time restoration of a legacy net credit.
+    selfDestructCorrected: v.optional(v.literal(true)),
     // Older jobs froze only the net balance.
     initialBalance: v.union(v.number(), v.object({
       fed: v.number(),

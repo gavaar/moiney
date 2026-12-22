@@ -58,6 +58,15 @@ original net amount. New jobs store all three totals in that field so changes
 that cancel out in the net are detected. Title-usage cleanup remains owned by
 the existing stale-usage maintenance job.
 
+A completed legacy self-destruct can recover its separate amounts only in the
+open [monthly settlement period](accounting.md#d020-childless-root-settlement).
+Its deletion archive, settlement and any coverage must agree with the recorded
+net credit. The original parent must still have a child from that time and no
+subsequent settlement. The correction restores uncovered spending and pending
+adjustments, offsets the existing credit in funding, and redistributes within
+that tree. The job records the correction atomically to prevent replay.
+History and captured reports remain unchanged.
+
 Jobs persist `historySource: "events"`. Active jobs without that marker are
 rejected rather than reinterpreting a retired transaction cursor. Legacy jobs
 may retain optional source, role, and cursor fields at rest; completed records

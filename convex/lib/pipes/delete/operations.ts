@@ -1,8 +1,8 @@
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import { deletionParentPatch, matchesDeletionBalance, planPipeDeletion } from "./plan";
-import { loadAccountPipes } from "../snapshot";
-import { buildChildrenMap, recalculatePipes } from "../../../../domain/pipes";
+import { accountingTree, loadAccountPipes } from "../snapshot";
+import { recalculatePipes } from "../../../../domain/pipes";
 import type { DeletionPhase, DeletionStartResult } from "./contracts";
 import { ensureLivePipeCreationHistory } from "../../pipeHistory";
 import { processEventDeletionPage, hasRetainedFinancialHistory } from "./eventTraversal";
@@ -15,21 +15,6 @@ export type ScheduleDeletion = (
 
 export function assertPipeNotDeleting(pipe: { deletionJobId?: unknown }) {
   if (pipe.deletionJobId) throw new Error("Pipe is being deleted");
-}
-
-/** Deletion freezes and redistribution share the same accounting boundary. */
-function accountingTree(pipes: Doc<"pipes">[], member: Doc<"pipes">) {
-  const byId = new Map(pipes.map(pipe => [pipe._id, pipe]));
-  let root = member;
-  while (root.parentId) {
-    const parent = byId.get(root.parentId);
-    if (!parent) throw new Error("Pipe deletion state is invalid");
-    root = parent;
-  }
-  const children = buildChildrenMap(pipes);
-  const tree = [root];
-  for (const pipe of tree) tree.push(...(children.get(pipe._id) ?? []));
-  return tree;
 }
 
 export async function startPipeDeletionOperation(
