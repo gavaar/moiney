@@ -55,8 +55,8 @@ Settlement clears `spent` and any stored pending adjustment.
   Surpluses increase parent funding and deficits decrease it. Parent spending
   stays unchanged.
 - Roots, instant settlements, and pipes with negative capacity keep the balance
-  as their own `fed`. A self-destructing pipe also retains it until deletion
-  transfers the balance.
+  as their own `fed`. [Self-destruct](#d022-self-destruct-rules) uses deletion
+  accounting instead of a reset.
 - An explicit `capUpdateValue`, including zero, keeps the balance on the pipe
   and sets `capacity = capacity - spent + capUpdateValue`. Otherwise capacity
   stays unchanged.
@@ -81,13 +81,12 @@ produce an event and how direct outcomes appear before redistribution.
 
 Status: Implemented
 
-Coverage applies at settlement, not when an expense is created.
+Coverage applies at settlement or immediately before automatic deletion.
 A source can select a same-tree leaf sibling, or a leaf sibling of one of its
 ancestors, as its contingency donor. The selector and authoritative backend
 validation must use the same eligible-target list. Missing/cyclic ancestry,
 non-leaf sources, and blocked sources, donors, or ancestry are ineligible.
-`instant_settlement` sources cannot request coverage. Self-destruct sources may
-request coverage for their final settlement before deletion. A donor cannot itself have a contingency donor,
+`instant_settlement` sources cannot request coverage. A donor cannot itself have a contingency donor,
 and a pipe already serving as a donor cannot request coverage. Several sources
 may share one donor, but contingency chains are prohibited.
 
@@ -108,8 +107,8 @@ Negative capacity can represent historical debt, so coverage is not capped by
 current spending and can apply when spending is zero. Pending external payment
 adjustments do not increase donor availability.
 
-Coverage subtracts from source `spent` and adds to donor `spent` before applying
-the source's settlement rule. It does not additionally transfer `fed`. Original
+Coverage subtracts from source `spent` and adds to donor `spent` before the
+source settles or passes its balances to its parent. Funding stays unchanged. Original
 expenses remain wholly attributed to the source in history and reporting;
 coverage is permanent, and subsequent refunds do not reclaim it.
 
@@ -225,8 +224,9 @@ principal backfill is required for pre-boiler data.
 Status: Implemented
 
 A childless root uses `instant_settlement` without a capacity update. Deletion
-finalization restores that rule when the root loses its final child. Root editors
-expose presentation only. A root can still receive funding while it has children.
+finalization restores that rule for future transactions when the root loses its
+final child. Restoring the rule preserves the [inherited amounts](deletion.md#d002-pipe-deletion-and-transaction-history)
+until the next settlement. Root editors expose presentation only. A root can still receive funding while it has children.
 
 Roots and intermediate pipes with children use a monthly `cron` reset without a
 capacity update. The first occurrence is the next first of the month at 05:00 UTC.
@@ -239,8 +239,8 @@ settlement uses [the pipe's own values](#d008-rule-execution-and-cap-update).
 
 Status: Implemented
 
-Self-destruct is a rule for childless, non-root pipes. It tracks spending without
-automatic settlement until its final settlement and scheduled deletion. It has a deletion date, no
+Self-destruct is a rule for childless, non-root pipes. It tracks spending
+until scheduled deletion without settling it. It has a deletion date, no
 capacity update, and no manual rule-execution action. The server normalizes the
 selected UTC date to 05:00 UTC and requires that instant to be strictly in the
 future when configuring or changing the rule.
@@ -271,14 +271,13 @@ Recurring settlements wait in a tree with due self-destructs. Other unfrozen
 trees can proceed independently. Due deletions
 run in deadline order, breaking ties by deepest pipe, then ascending priority
 and ID. After the last deletion, recurring rules use the original execution
-clock and the surviving balances. Each due self-destruct first applies eligible
-contingency coverage, then settles, then enters
-the [D002 deletion job](deletion.md#d002-pipe-deletion-and-transaction-history)
-with history preservation enabled. Settlement and deletion planning/freezing are
-atomic; the deletion balance uses the post-coverage, post-settlement snapshot.
-Insufficient coverage does not prevent deletion: remaining money or debt returns
-to the owner under the normal deletion policy. The final settlement follows the
-[automatic history rules](events.md#settlement-outcomes). Delayed executions run
+clock and the surviving balances. Each due self-destruct applies eligible
+contingency coverage and freezes the resulting amounts in the
+[D002 deletion job](deletion.md#d002-pipe-deletion-and-transaction-history)
+in one mutation. Coverage moves spending to the donor. The remaining spending,
+funding and pending adjustments pass separately to the owner, even when
+coverage falls short. [History](events.md#settlement-outcomes) records any
+coverage and retains the original transactions. Delayed executions run
 after the deadline.
 Automatic deletions are serialized per account and resume after deletion
 completion, preserving planned balances without busy-retrying frozen trees.

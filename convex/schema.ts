@@ -89,7 +89,12 @@ export default defineSchema({
     parentPipeId: v.optional(v.id("pipes")),
     deleteTransactions: v.boolean(),
     memberPipeIds: v.array(v.id("pipes")),
-    initialBalance: v.number(),
+    // Older jobs froze only the net balance.
+    initialBalance: v.union(v.number(), v.object({
+      fed: v.number(),
+      spent: v.number(),
+      pendingFedAdjustment: v.number(),
+    })),
     historySource: v.optional(v.literal("events")),
     phase: v.union(
       v.literal("processingTransactions"),

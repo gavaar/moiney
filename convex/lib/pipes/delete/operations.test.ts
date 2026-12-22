@@ -33,7 +33,7 @@ describe("processPipeDeletionOperation finalization", () => {
         get: vi.fn().mockResolvedValue(job),
         query: vi.fn(() => ({
           withIndex: vi.fn(() => ({
-            collect: vi.fn().mockResolvedValue(allPipes),
+            take: vi.fn().mockResolvedValue(allPipes),
             unique: vi.fn().mockResolvedValue(null),
           })),
         })),
@@ -82,12 +82,12 @@ describe("processPipeDeletionOperation finalization", () => {
         spent: 10,
       },
     ];
-    const collect = vi.fn().mockResolvedValue(allPipes);
+    const take = vi.fn().mockResolvedValue(allPipes);
     const ctx = {
       db: {
         get: vi.fn().mockResolvedValue(job),
         query: vi.fn(() => ({
-          withIndex: vi.fn(() => ({ collect, unique: vi.fn().mockResolvedValue(null) })),
+          withIndex: vi.fn(() => ({ take, unique: vi.fn().mockResolvedValue(null) })),
         })),
         delete: vi.fn(),
         patch: vi.fn(),
@@ -144,7 +144,7 @@ describe("processPipeDeletionOperation finalization", () => {
         get: vi.fn().mockResolvedValue(job),
         query: vi.fn(() => ({
           withIndex: vi.fn(() => ({
-            collect: vi.fn().mockResolvedValue(allPipes),
+            take: vi.fn().mockResolvedValue(allPipes),
             unique: vi.fn().mockResolvedValue(null),
           })),
         })),
@@ -236,7 +236,7 @@ describe("processPipeDeletionOperation finalization", () => {
         get: vi.fn().mockResolvedValue(job),
         query: vi.fn(() => ({
           withIndex: vi.fn(() => ({
-            collect: vi.fn().mockResolvedValue(allPipes),
+            take: vi.fn().mockResolvedValue(allPipes),
             unique: vi.fn().mockResolvedValue(null),
           })),
         })),

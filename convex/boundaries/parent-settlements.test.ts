@@ -151,10 +151,12 @@ it("waits for all due self-destructs in a tree, then settles once using the orig
   for (const id of [first, second]) expect(await t.run(ctx => ctx.db.get("pipes", id))).toBeNull();
   const history = await auth.query(api.events.latest, {});
   const settlements = history.filter(e => e.type === "settlement" && e.pipeId !== unrelated).reverse();
-  expect(settlements.map(e => e.pipeId)).toEqual([first, second, leaf, parent, root]);
+  expect(history.filter(e => e.type === "pipe_deletion").reverse().map(e => e.pipeId)).toEqual([first, second]);
+  expect(settlements.map(e => e.pipeId)).toEqual([leaf, parent, root]);
   expect(settlements.every(e => e.occurredAt === due)).toBe(true);
-  expect(settlements[2]).toMatchObject({ before: { fed: 50, spent: 10 }, parentTransfer: { amountCents: 40 } });
-  expect(settlements[4]).toMatchObject({ after: { fed: 30 } });
+  expect(settlements[0]).toMatchObject({ before: { fed: 70, spent: 10 }, parentTransfer: { amountCents: 60 } });
+  expect(settlements[1]).toMatchObject({ before: { fed: 60, spent: 25 }, parentTransfer: { amountCents: 35 } });
+  expect(settlements[2]).toMatchObject({ after: { fed: 30 } });
   expect(await t.run(ctx => ctx.db.get("pipes", leaf))).toMatchObject({ fed: 30, spent: 0, cronNextDate: next });
   await t.mutation(internal.pipes.runDueCronRules, { now: due });
   await t.finishAllScheduledFunctions(vi.runAllTimers);

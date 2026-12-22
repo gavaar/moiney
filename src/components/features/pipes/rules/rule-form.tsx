@@ -28,7 +28,7 @@ export function buildRuleRows(draft: RuleDraft, { capacity, disabled, now }: {
         validator: value => validateDeletionDate(value, now),
       },
       {
-        description: `Settles and deletes automatically on or after this date.
+        description: `Deletes automatically on or after this date.
 Usually runs at 05:00 UTC.`,
       },
     ),

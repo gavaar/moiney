@@ -7,6 +7,7 @@ const markers = {
   pipe_creation: { icon: "pipe-creation", label: "Created pipe" },
   pipe_deletion: { icon: "pipe-deletion", label: "Deleted pipe" },
   settlement: { icon: "settlement", label: "Pipe settled" },
+  coverage_received: { icon: "shield", label: "Coverage received" },
   settlement_coverage: { icon: "shield", label: "Coverage provided" },
 } satisfies Record<string, { icon: IconName; label: string }>;
 

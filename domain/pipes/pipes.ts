@@ -27,15 +27,14 @@ export function calculatePipeSettlement<TPipeId extends string>(
   pipe: PipeRuleState<TPipeId>,
   opts: { now: number; occurrences?: number },
 ) {
+  if (pipe.rule === "self_destruct") throw new Error("Self-destruct requires deletion instead of settlement");
   const funded = assertSafeAmount(pipe.fed + (pipe.pendingFedAdjustment ?? 0));
   const balance = assertSafeAmount(funded - pipe.spent);
-  const capUpdateValue = pipe.rule === "self_destruct" ? undefined : pipe.capUpdateValue;
+  const { capUpdateValue } = pipe;
 
-  // Deletion owns the final transfer for a self-destructing pipe.
   const parentTransfer =
     pipe.parentId !== undefined &&
     pipe.rule !== "instant_settlement" &&
-    pipe.rule !== "self_destruct" &&
     pipe.capacity >= 0 &&
     capUpdateValue === undefined &&
     balance !== 0

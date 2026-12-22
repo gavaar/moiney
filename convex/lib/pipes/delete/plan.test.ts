@@ -13,18 +13,18 @@ describe("planPipeDeletion", () => {
     expect(planPipeDeletion(pipes, "child")).toEqual({
       memberIds: ["child", "leaf"],
       parentId: "root",
-      balance: 55,
+      balance: { fed: 60, spent: 5, pendingFedAdjustment: 0 },
     });
   });
 
   it.each([
-    [{ _id: "pipe", priority: 0, fed: 10, spent: 30 }, -20],
-    [{ _id: "pipe", priority: 0, fed: 10, spent: 10 }, 0],
-  ])("preserves boundary balance %#", (pipe, balance) => {
+    { _id: "pipe", priority: 0, fed: 10, spent: 30 },
+    { _id: "pipe", priority: 0, fed: 10, spent: 10 },
+  ])("preserves boundary balance %#", (pipe) => {
     expect(planPipeDeletion([pipe], "pipe")).toEqual({
       memberIds: ["pipe"],
       parentId: undefined,
-      balance,
+      balance: { fed: 10, spent: pipe.spent, pendingFedAdjustment: 0 },
     });
   });
 
@@ -42,7 +42,7 @@ describe("planPipeDeletion", () => {
         ],
         "pipe",
       ),
-    ).toMatchObject({ balance: 50 });
+    ).toMatchObject({ balance: { fed: 100, spent: 20, pendingFedAdjustment: -30 } });
   });
 
   it("credits no parent when deleting a root", () => {

@@ -93,6 +93,7 @@ describe("DeletePipeConfirmation", () => {
 
   it("scopes an inner-pipe preview to that subtree, without selectable rows or outside ancestors", () => {
     render(<DeletePipeConfirmation visible pipeId={pId("pipe_child_1")} onClose={vi.fn()} onDeleted={vi.fn()} />);
+    expect(screen.getByText(/Root Pipe.*funding, spending and pending adjustments/i)).toBeTruthy();
     expect(screen.queryByText("Root Pipe")).toBeNull();
     expect(screen.queryByText("Child 2")).toBeNull();
     expect(screen.getByText("Grandchild 1")).toBeTruthy();

@@ -179,7 +179,9 @@ describe("contextual child creation", () => {
 
   it("validates the destruct date and preserves it while navigating before atomic submission", async () => {
     vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(Date.UTC(2026, 8, 20, 18));
-    renderModal("Self-destruct"); fill("Name", "Madrid"); click("Next step");
+    renderModal("Self-destruct");
+    expect(screen.getByText(/funding and spending.*parent/i)).toBeTruthy();
+    fill("Name", "Madrid"); click("Next step");
     click("Destruct date"); fireEvent.click(screen.getByTestId("day-20"));
     expect(screen.getByText("Choose a future deletion date (05:00 UTC)")).toBeTruthy();
     click("Destruct date"); fireEvent.click(screen.getByTestId("day-21"));

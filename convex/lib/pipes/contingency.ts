@@ -17,7 +17,7 @@ export async function assertContingencyTarget(
 export type AppliedContingencyCoverage = { amountCents: number; before: Doc<"pipes">; after: Doc<"pipes"> };
 export type ContingencyPlan = { coveredSource: Doc<"pipes">; coverage: AppliedContingencyCoverage };
 
-/** Only settlement uses the covered source. History needs the original source and both donor snapshots. */
+/** History needs the original source and both donor snapshots. */
 export function planContingencyCoverage(
   source: Doc<"pipes">, donor: Doc<"pipes">, amountCents: number,
 ): ContingencyPlan {
@@ -28,7 +28,7 @@ export function planContingencyCoverage(
   };
 }
 
-/** Writes only the donor's spending. The caller settles the source in the same mutation. */
+/** Writes only the donor's spending. The caller writes the source in the same mutation. */
 export async function applyContingencyCoverage(
   ctx: MutationCtx, source: Doc<"pipes">, snapshot?: readonly Doc<"pipes">[],
 ) {

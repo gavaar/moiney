@@ -88,10 +88,10 @@ Think of rent, subscriptions, yearly memberships or quarterly expenses.`,
     title: "Self-destruct",
     icon: "bomb-pipe",
     color: colors.error,
-    description: `Settle, then delete on a chosen date.
-Useful for temporary budgets or those that should be removed after a certain time.
-Think of travel budgets, temporary projects, or one-time events with multiple spendings.`,
-    shortDescription: "Settle, then delete on a chosen date.",
+    description: `Delete this temporary budget on a chosen date, keeping its history.
+After any contingency coverage, its parent receives funding, spending and pending adjustments separately.
+Useful for trips, temporary projects and one-time events.`,
+    shortDescription: "Delete on a chosen date and pass funding and spending to the parent.",
   },
 } satisfies { [Kind in PipeKind]: PipeChoice & { id: Kind } };
 

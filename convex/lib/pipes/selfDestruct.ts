@@ -5,7 +5,8 @@ import { settleDueRecurringRules } from "./cron";
 import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import { startPipeDeletionOperation, type ScheduleDeletion } from "./delete/operations";
-import { executePipeRule } from "./pipes";
+import { applyContingencyCoverage } from "./contingency";
+import { recordSettlementHistory } from "../events/settlement";
 
 // Manual completion only wakes due deletions. Once an automatic deletion
 // starts, its successors share the same clock through the final settlement.
@@ -26,14 +27,22 @@ export async function startNextSelfDestruct(
   if (!next && !canSettle) return null;
   if (await deferForMonthlyCapture(ctx, userId, now)) return null;
   if (next) {
-    // Settlement and freezing share this transaction, so retries cannot cover or
-    // settle twice. The deletion plan must use the post-coverage snapshot.
-    const { after, coverage } = await executePipeRule(ctx, next._id, { pipe: next, now, cause: "self_destruct", snapshot: pipes });
-    const settled = pipes.map(pipe => pipe._id === next._id ? after
-      : coverage && pipe._id === coverage.after._id ? coverage.after : pipe);
+    // Coverage and freezing are atomic. Deletion inherits the remaining
+    // spending, so never consolidate it into funding here.
+    const plan = await applyContingencyCoverage(ctx, next, pipes);
+    let snapshot = pipes;
+    if (plan) {
+      const { coveredSource, coverage } = plan;
+      await ctx.db.patch("pipes", next._id, { spent: coveredSource.spent });
+      await recordSettlementHistory(ctx, {
+        before: next, after: coveredSource, coverage,
+      }, "self_destruct", now);
+      snapshot = pipes.map(pipe => pipe._id === next._id ? coveredSource
+        : pipe._id === coverage.before._id ? coverage.after : pipe);
+    }
     await startPipeDeletionOperation(ctx, userId, {
       pipeId: next._id, deleteTransactions: false,
-    }, scheduleDeletion, settled);
+    }, scheduleDeletion, snapshot);
   } else {
     await settleDueRecurringRules(ctx, pipes, now, schedule);
   }

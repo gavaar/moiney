@@ -91,7 +91,7 @@ describe("Convex boundaries: unified pipe lifecycle events", () => {
     expect(await t.run(ctx => ctx.db.query("events").collect())).toEqual([]);
   });
 
-  it("captures an unlinked legacy pipe's creation before removal and credits its signed balance only once", async () => {
+  it("captures an unlinked legacy pipe's creation and passes each amount to its parent once", async () => {
     const { t, auth, userId } = await setup();
     const { root, child, createdAt } = await t.run(async ctx => {
       const root = await ctx.db.insert("pipes", { userId, name: "Main", icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0 });
@@ -104,9 +104,10 @@ describe("Convex boundaries: unified pipe lifecycle events", () => {
     const events = await t.run(ctx => ctx.db.query("events").collect());
     expect(events).toHaveLength(2);
     expect(events.find(event => event.type === "pipe_creation")).toMatchObject({ pipeId: child, occurredAt: createdAt, ancestorIds: [root] });
-    expect(await t.run(ctx => ctx.db.get("pipes", root))).toMatchObject({ fed: 860 });
+    const inherited = { fed: 1000, spent: 200, pendingFedAdjustment: 60 };
+    expect(await t.run(ctx => ctx.db.get("pipes", root))).toMatchObject(inherited);
     await t.mutation(internal.pipes.processPipeDeletion, { jobId: job.jobId });
-    expect(await t.run(ctx => ctx.db.get("pipes", root))).toMatchObject({ fed: 860 });
+    expect(await t.run(ctx => ctx.db.get("pipes", root))).toMatchObject(inherited);
     expect(await t.run(ctx => ctx.db.query("events").collect())).toEqual(events);
   });
 

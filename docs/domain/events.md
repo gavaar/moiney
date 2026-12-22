@@ -74,8 +74,8 @@ entry's own facts and never requires a mirror lookup.
 ### Settlement Outcomes
 
 Manual execution always records a settlement, including when balances stay
-unchanged. Automatic `instant_settlement` stays silent. Spending-limit, scheduled,
-and final self-destruct settlements record an event only when a monetary field
+unchanged. Automatic `instant_settlement` stays silent. Spending-limit and scheduled
+settlements record an event only when a monetary field
 changes, coverage applies, or funding moves to the parent. Advancing a schedule
 alone creates no history. An overdue run advances the schedule even when silent
 and records at most one settlement across all missed occurrences. History and
@@ -106,6 +106,13 @@ Source `before` preserves original spending, before coverage. Donor `after`
 captures increased tracked spending without settling its rule or changing funding.
 Complete operation validation rejects missing or inconsistent counterparts.
 
+[Self-destruct](accounting.md#d022-self-destruct-rules) records a paired
+coverage operation only when a donor covers spending. The source's `after`
+snapshot shows reduced spending with unchanged funding and pending adjustments.
+History presents this as coverage before deletion. Older snapshots that
+consolidated spending into funding retain their settlement presentation.
+Inheritance itself creates only the ordinary deletion event.
+
 Global history collapses coverage to the source perspective, even on a donor-only
 loaded page; donor-scoped history shows the provided-coverage perspective. Partial
 pages need no counterpart fetch. Archived history preserves this distinction and
@@ -119,7 +126,7 @@ Rows use a muted secondary surface, a white border, and a compact icon-led layou
 The cause icon reflects actual execution: a manual gesture or the triggering rule,
 not merely the pipe's configured rule. Read-only details label the cause as
 “Manually settled”, “Settled on spending limit”, “Scheduled settlement”, or
-“Settled before self-destruct” and
+“Settled before self-destruct” for historical settlements and
 compare pre-settlement capacity/spending with the recorded outcome. Signed
 balances stay visible; pending external refunds are distinct from external payments.
 

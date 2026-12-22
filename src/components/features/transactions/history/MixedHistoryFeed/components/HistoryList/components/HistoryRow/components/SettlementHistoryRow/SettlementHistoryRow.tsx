@@ -4,20 +4,21 @@ import { colors } from "@/lib/styles";
 import { formatAmount } from "@/lib/format";
 import { HistoryEventMarker } from "@features/transactions/components/HistoryEventMarker/HistoryEventMarker";
 import type { SettlementEntry } from "@features/transactions/history/events/event-groups";
-import { causes, causeIcon, coverageDescription, storedCoverage } from "../../../../settlement-presentation";
+import { causeIcon, coverageDescription, settlementPresentation, storedCoverage } from "../../../../settlement-presentation";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 export function SettlementHistoryRow({ event, onPress }: { event: SettlementEntry; onPress: () => void }) {
   const coverage = storedCoverage(event);
   const mirror = event.type === "settlement_coverage";
+  const { coverageOnly, title, marker } = settlementPresentation(event);
 
   return <View className="flex-row gap-1">
-    <HistoryEventMarker eventType={event.type} color={mirror ? colors.warning : colors.secondary} />
+    <HistoryEventMarker eventType={marker} color={coverageOnly ? colors.warning : colors.secondary} />
 
     <Pressable accessibilityRole="button"
-      accessibilityLabel={`View ${event.name} ${mirror ? "coverage" : "settlement"}${coverage ? `: ${coverageDescription(coverage)}` : ""}`}
-      accessibilityHint={mirror ? "Coverage provided without settling this pipe" : causes[event.cause]}
+      accessibilityLabel={`View ${event.name} ${coverageOnly ? "coverage" : "settlement"}${coverage ? `: ${coverageDescription(coverage)}` : ""}`}
+      accessibilityHint={mirror ? "Coverage provided without settling this pipe" : title}
       onPress={onPress}
       className="flex-1 rounded-2xl border bg-secondaryMuted px-2 py-2"
       style={{ borderColor: colors.text }}>

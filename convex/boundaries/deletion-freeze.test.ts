@@ -313,7 +313,7 @@ describe("Convex boundaries: deletion and freeze", () => {
     }));
 
     expect(state.job?.phase).toBe("complete");
-    expect(state.parent?.fed).toBe(130);
+    expect(state.parent).toMatchObject({ fed: 140, spent: 10 });
     expect(state.parent?.rule).toBe("instant_settlement");
     expect(state.child).toBeNull();
     const history = await t.run(ctx => ctx.db.query("events").collect());
@@ -396,7 +396,7 @@ describe("Convex boundaries: deletion and freeze", () => {
       );
 
       expect(planned?.memberPipeIds).toHaveLength(499);
-      expect(planned?.initialBalance).toBe(500);
+      expect(planned?.initialBalance).toEqual({ fed: 500, spent: 0, pendingFedAdjustment: 0 });
       const frozenCount = await t.run(async (ctx) =>
         (await ctx.db.query("pipes").collect()).filter(
           (pipe) => pipe.deletionJobId === result.jobId,
@@ -418,7 +418,7 @@ describe("Convex boundaries: deletion and freeze", () => {
       expect(after.pipes).toHaveLength(1);
       expect(after.pipes[0]._id).toBe(parentId);
       expect(after.pipes[0].fed).toBe(
-        before.parent.fed + planned!.initialBalance,
+        before.parent.fed + 500,
       );
       expect(
         after.pipes.reduce(

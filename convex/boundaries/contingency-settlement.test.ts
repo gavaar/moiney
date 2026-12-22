@@ -182,14 +182,18 @@ it("does not reclaim permanent coverage after a refund", async () => {
 });
 
 it.each([false, true])("preserves or removes the entire coverage operation when deleting the donor (discard: %s)", async deleteTransactions => {
-  const { t, auth, source, donor } = await setup();
+  const { t, auth, root, source, donor } = await setup();
   await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
   const [event] = await auth.query(api.events.latest, { pipeId: source });
   await auth.mutation(api.pipes.startPipeDeletion, { pipeId: donor, deleteTransactions });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const history = await auth.query(api.events.latest, {});
   expect(history.filter(entry => entry.operationId === event.operationId)).toHaveLength(deleteTransactions ? 0 : 2);
-  expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ spent: 0, fed: -500 });
+  // Of the donor's 5,500 cents, 4,000 refill the source. Its 6,000 spent stays on the root.
+  expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ spent: 0, fed: 4000 });
+  expect(await t.run(ctx => ctx.db.get("pipes", root))).toMatchObject({ spent: 6000, fed: 1500 });
+  const pipes = await auth.query(api.pipes.getPipes, {});
+  expect(pipes.find(pipe => pipe._id === root)).toMatchObject({ spent: 6000, fed: 5500 });
 });
 
 it("keeps both coverage perspectives outside expense actions and corrections", async () => {

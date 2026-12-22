@@ -29,7 +29,6 @@ describe("calculatePipeSettlement", () => {
     { kind: "root", config: { capacity: 0 } },
     { kind: "loan", config: { capacity: -1, parentId: "parent" } },
     { kind: "instant", config: { capacity: 100, parentId: "parent", rule: "instant_settlement" } },
-    { kind: "self-destruct", config: { capacity: 100, parentId: "parent", rule: "self_destruct" } },
     { kind: "zero capacity update", config: { capacity: 100, parentId: "parent", capUpdateValue: 0 } },
   ] as const)("keeps the signed balance local for $kind", ({ config }) => {
     const { patch, parentTransfer } = calculatePipeSettlement({ ...config, fed: 90, spent: 110 }, { now: 0 });
@@ -37,6 +36,13 @@ describe("calculatePipeSettlement", () => {
     expect(patch).toStrictEqual({
       fed: -20, spent: 0, ...("capUpdateValue" in config ? { capacity: -10 } : {}),
     });
+  });
+
+  it("rejects settling a self-destructing pipe before deletion can inherit its amounts", () => {
+    expect(() => calculatePipeSettlement(
+      { parentId: "parent", capacity: 80, fed: 80, spent: 100, rule: "self_destruct" },
+      { now: 0 },
+    )).toThrow("Self-destruct");
   });
 
   it("rejects a balance outside the safe whole-cent range", () => {

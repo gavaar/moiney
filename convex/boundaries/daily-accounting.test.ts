@@ -59,7 +59,7 @@ it("freezes paginated spending and pre-rule capacities before weekly settlement 
   });
   const history = await t.run(ctx => ctx.db.query("events").collect());
   expect(history.filter(event => event.type === "settlement")).toMatchObject([
-    { occurredAt: first, cause: "self_destruct" }, { occurredAt: first, cause: "cron" },
+    { occurredAt: first, cause: "cron" },
   ]);
 });
 
@@ -75,7 +75,8 @@ it("releases an already captured account and settles independent trees before st
   expect(await t.run(ctx => ctx.db.get("pipes", pipeId))).toMatchObject({ spent: 202 });
   await run(first);
   const history = await t.run(ctx => ctx.db.query("events").collect());
-  expect(history.filter(event => event.type === "settlement").map(event => event.pipeId)).toEqual([pipeId, expiring]);
+  expect(history.filter(event => event.type === "settlement" || event.type === "pipe_deletion")
+    .map(event => event.pipeId)).toEqual([pipeId, expiring]);
 });
 
 it("runs a weekly rule mid-month without creating a report for an account opened after the cutoff", async () => {

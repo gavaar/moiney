@@ -35,11 +35,14 @@ Settlement events retain their own presentation and accounting snapshots when
 history is preserved. The checked option removes the deleted pipe's settlement
 operations in the same bounded event traversal, without reversing their effects.
 
-Before deletion, compute the selected subtree's aggregate
-`fed + (pendingFedAdjustment ?? 0) - spent`, using the derived subtree totals,
-not only the selected pipe's local values. Credit that signed balance exactly
-once to the immediate parent, if any. A deleted root has no parent to credit.
-This includes [D012 pending accounting](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending).
+Deletion freezes separate signed totals for `fed`, `spent`, and
+[`pendingFedAdjustment`](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending)
+across the selected pipe and all descendants. Finalization verifies each total
+and adds it once to the immediate parent's corresponding stored amount.
+Capacity disappears with the subtree. Only the surviving parent's tree
+redistributes funding, so siblings can receive money while spending remains
+on the parent. Deleting a root transfers nothing. History retention has no
+effect on this accounting.
 
 An idempotent job freezes the subtree and processes indexed event perspectives
 in bounded scheduled batches. Each financial operation is validated completely
@@ -48,8 +51,10 @@ not apply disposition twice. Retention considers every logical source,
 destination, and payer; removing an orphan removes the complete operation and
 schedules bounded operation-owned correction cleanup. Retained lifecycle events
 supply deleted-role presentation without transaction mirrors.
-The job records completion for safe retries and
-credits the planned balance exactly once. Title-usage cleanup remains owned by
+The job records completion atomically with inheritance for safe retries.
+Existing jobs with a numeric `initialBalance` still validate and credit their
+original net amount. New jobs store all three totals in that field so changes
+that cancel out in the net are detected. Title-usage cleanup remains owned by
 the existing stale-usage maintenance job. Finalization follows the
 [childless-root invariant](accounting.md#d020-childless-root-settlement).
 
@@ -65,8 +70,8 @@ invalidate another job's planned balance. Retrying the same job remains
 idempotent, and unrelated accounting trees remain independently deletable.
 Scheduled [self-destruct](accounting.md#d022-self-destruct-rules) uses this same
 deletion boundary and always preserves transaction history.
-It applies contingency and settles before planning the deletion balance, as
-specified in the self-destruct accounting contract.
+Only automatic deletion applies eligible contingency coverage before freezing
+the amounts. Manual deletion transfers the current amounts directly.
 
 The freeze blocks writes involving the selected subtree. The following
 operations remain allowed in unrelated trees, with the stated scope:
