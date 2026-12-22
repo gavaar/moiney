@@ -35,7 +35,6 @@ vi.mock("@features/pipes/context/PipeCatalogContext", () => ({
     pipesById: {
       pipe_root: { id: pId("pipe_root"), name: "Root Pipe", icon: "home-outline", parentId: undefined, priority: 0, capacity: 0, fed: 0, spent: 0 },
       pipe_child_1: { id: pId("pipe_child_1"), name: "Child 1", icon: "cafe", parentId: pId("pipe_root"), priority: 0, capacity: 0, fed: 0, spent: 0 },
-      pipe_child_2: { id: pId("pipe_child_2"), name: "Child 2", icon: "car-sport-outline", parentId: pId("pipe_root"), priority: 0, capacity: 0, fed: 0, spent: 0 },
       pipe_gc_1: { id: pId("pipe_gc_1"), name: "Grandchild 1", icon: "game-controller-outline", parentId: pId("pipe_child_1"), priority: 0, capacity: 0, fed: 0, spent: 0 },
       ...Object.fromEntries(extraChildren.map(pipe => [pipe.id, pipe])),
     },
@@ -43,7 +42,6 @@ vi.mock("@features/pipes/context/PipeCatalogContext", () => ({
       [
         pId("pipe_root"), [
           { id: pId("pipe_child_1"), name: "Child 1", icon: "cafe", parentId: pId("pipe_root"), priority: 0, capacity: 0, fed: 0, spent: 0 },
-           { id: pId("pipe_child_2"), name: "Child 2", icon: "car-sport-outline", parentId: pId("pipe_root"), priority: 0, capacity: 0, fed: 0, spent: 0 },
            ...extraChildren,
         ]
       ],
@@ -55,6 +53,16 @@ vi.mock("@features/pipes/context/PipeCatalogContext", () => ({
 describe("DeletePipeConfirmation", () => {
   beforeEach(() => {
     extraChildren.length = 0;
+    extraChildren.push({
+      id: pId("pipe_child_2"),
+      name: "Child 2",
+      icon: "car-sport-outline",
+      parentId: pId("pipe_root"),
+      priority: 0,
+      capacity: 0,
+      fed: 0,
+      spent: 0,
+    });
     mockStartPipeDeletion.mockResolvedValue({ jobId: pId("job-1"), phase: "processingTransactions" });
     mockDeletionStatus.mockReturnValue(undefined);
     mockConvexQuery.mockResolvedValue([]);
@@ -100,6 +108,13 @@ describe("DeletePipeConfirmation", () => {
     expect(screen.getByRole("button", { name: "Collapse Child 1" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Grandchild 1" })).toBeNull();
     expect(screen.getByRole("button", { name: "Delete 2 pipes" })).toBeTruthy();
+  });
+
+  it("warns about immediate settlement when deleting the only child of a root", () => {
+    extraChildren.length = 0;
+    render(<DeletePipeConfirmation visible pipeId={pId("pipe_child_1")} onClose={vi.fn()} onDeleted={vi.fn()} />);
+    expect(screen.getByText(/Root Pipe.*settle immediately/i)).toBeTruthy();
+    expect(screen.queryByText(/move to other pipes/i)).toBeNull();
   });
 
   it("keeps a large subtree confirmation bounded without changing the deletion count", () => {

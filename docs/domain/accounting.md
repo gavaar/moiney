@@ -163,7 +163,7 @@ read as zero without a data reset or monetary backfill.
 When a leaf gains its first child, its own capacity resets to zero and its
 children determine its total capacity. Normal allocation redistributes existing
 `fed` across the tree. The new parent keeps its own `spent` and
-`pendingFedAdjustment` until [monthly settlement](#d020-childless-root-settlement).
+`pendingFedAdjustment` until [settlement](#d020-childless-root-settlement).
 
 Editing a legacy pay-by-transfer
 transaction applies only its value difference under this model, preserving its
@@ -223,10 +223,13 @@ principal backfill is required for pre-boiler data.
 
 Status: Implemented
 
-A childless root uses `instant_settlement` without a capacity update. Deletion
-finalization restores that rule for future transactions when the root loses its
-final child. Restoring the rule preserves the [inherited amounts](deletion.md#d002-pipe-deletion-and-transaction-history)
-until the next settlement. Root editors expose presentation only. A root can still receive funding while it has children.
+A childless root uses `instant_settlement` without a capacity update. When a
+root loses its final child, deletion immediately consolidates the root's own
+and [inherited amounts](deletion.md#d002-pipe-deletion-and-transaction-history)
+into `fed`, clears spending and pending adjustments, and restores instant
+settlement. A non-root that loses its final child keeps its monthly schedule
+and can configure a different rule. Root editors expose presentation only.
+A root can still receive funding while it has children.
 
 Roots and intermediate pipes with children use a monthly `cron` reset without a
 capacity update. The first occurrence is the next first of the month at 05:00 UTC.
@@ -234,6 +237,9 @@ The [first-child transition](#d012-pay-by-transfer-liquidity-and-logical-spendin
 applies when a leaf becomes a parent. Parents cannot originate new expenses or
 transfers, configure their own rule, or request manual settlement. Scheduled
 settlement uses [the pipe's own values](#d008-rule-execution-and-cap-update).
+
+Repairing existing schedules preserves stored accounting and valid monthly
+deadlines, including overdue ones. Schedule repair never settles a balance.
 
 ## D022: Self-destruct Rules
 

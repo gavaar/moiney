@@ -123,6 +123,7 @@ it.each([
     const userId = await ctx.db.insert("users", { username: "alice", email: "a", password: "hash" });
     const fields = { userId, name: "Wallet", icon: "wallet", priority: 0, capacity: 100, fed: 100, spent: 0 };
     const parent = await ctx.db.insert("pipes", fields);
+    await ctx.db.insert("pipes", { ...fields, parentId: parent, name: "Survivor", capacity: 0, fed: 0 });
     const child = await ctx.db.insert("pipes", { ...fields, parentId: parent, fed, spent, pendingFedAdjustment: pending });
     for (let i = 0; i < 110; i++) await insertFinancialOperation(ctx, { userId, title: "orphan", value: -1, occurredAt: i, structure: { type: "expense", from: child } });
     return { userId, parent, child };
@@ -223,13 +224,16 @@ it("rejects changes to frozen amounts even when the net balance is unchanged", a
   expect(await t.run(ctx => ctx.db.get("pipes", child))).toMatchObject({ deletionJobId: jobId });
 });
 
-it("rejects unsafe inherited spending before freezing the subtree or removing history", async () => {
+it.each([
+  { fed: 0, spent: Number.MAX_SAFE_INTEGER, childSpent: 1 },
+  { fed: Number.MAX_SAFE_INTEGER, spent: 0, childSpent: -1 },
+])("rejects unsafe inheritance or consolidation before freezing the subtree (spent=$spent)", async ({ fed, spent, childSpent }) => {
   const t = convexTest(schema, modules);
   const { child, userId } = await t.run(async ctx => {
     const userId = await ctx.db.insert("users", { username: "alice", email: "a", password: "hash" });
     const base = { userId, icon: "wallet", priority: 0, capacity: 0, fed: 0 };
-    const parentId = await ctx.db.insert("pipes", { ...base, name: "Home", spent: Number.MAX_SAFE_INTEGER });
-    const child = await ctx.db.insert("pipes", { ...base, parentId, name: "Trip", spent: 1 });
+    const parentId = await ctx.db.insert("pipes", { ...base, name: "Home", fed, spent });
+    const child = await ctx.db.insert("pipes", { ...base, parentId, name: "Trip", spent: childSpent });
     return { child, userId };
   });
   const auth = t.withIdentity({ subject: userId });

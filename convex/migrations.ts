@@ -1,4 +1,4 @@
-import { monthlyParentRule } from "../domain/pipes/rules";
+import { monthlyParentRule, topologyRulePatch } from "../domain/pipes/rules";
 import { Migrations } from "@convex-dev/migrations";
 import { components } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
@@ -51,5 +51,21 @@ export const m20261219_170000_scheduleParentRules = migrations.define({
     if (!child) return;
     if (pipe.deletionJobId) throw new Error("Finish pipe deletion before scheduling parent rules");
     await ctx.db.patch("pipes", pipe._id, monthlyParentRule(Date.now()));
+  },
+});
+
+/**
+ * Run directly after active deletions finish. Replaying the original root
+ * normalization would erase existing monthly deadlines.
+ * Dry run: bunx convex run migrations:m20261222_120000_normalizePipeSchedules '{"dryRun":true}'
+ * Apply:   bunx convex run migrations:m20261222_120000_normalizePipeSchedules '{"dryRun":false}'
+ */
+export const m20261222_120000_normalizePipeSchedules = migrations.define({
+  table: "pipes",
+  batchSize: 50,
+  migrateOne: async (ctx, pipe) => {
+    if (pipe.deletionJobId) throw new Error("Finish pipe deletion before normalizing pipe schedules");
+    const child = await ctx.db.query("pipes").withIndex("by_parentId", q => q.eq("parentId", pipe._id)).first();
+    return topologyRulePatch(pipe, child !== null, Date.now()) ?? undefined;
   },
 });

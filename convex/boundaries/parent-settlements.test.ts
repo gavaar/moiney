@@ -195,11 +195,17 @@ it("settles a surviving tree on the original clock while a manual deletion keeps
   ]);
 });
 
-it("does not execute recurring rules just because a manual deletion finished", async () => {
+it("keeps the due monthly rule and separate amounts when a non-root loses its last child", async () => {
   const { t, auth, parent, leaf } = await setup();
+  await t.run(async ctx => {
+    await ctx.db.patch("pipes", parent, { spent: 5, pendingFedAdjustment: 2 });
+    await ctx.db.patch("pipes", leaf, { spent: 20, pendingFedAdjustment: 3 });
+  });
   vi.setSystemTime(due);
   await auth.mutation(api.pipes.startPipeDeletion, { pipeId: leaf, deleteTransactions: false });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await t.run(ctx => ctx.db.get("pipes", parent))).toMatchObject({ cronNextDate: due });
+  expect(await t.run(ctx => ctx.db.get("pipes", parent))).toMatchObject({
+    spent: 25, pendingFedAdjustment: 5, rule: "cron", cronInterval: monthly, cronNextDate: due,
+  });
   expect(await t.run(ctx => ctx.db.get("pipes", leaf))).toBeNull();
 });

@@ -260,7 +260,7 @@ describe("Convex boundaries: deletion and freeze", () => {
     ).rejects.toThrow("Pipe is being deleted");
   });
 
-  it("finishes a scheduled preserve-history deletion with one parent credit", async () => {
+  it("consolidates existing and inherited amounts when a root loses its final child", async () => {
     vi.useFakeTimers();
     const t = convexTest(schema, modules);
     const { userId, parentId, childId } = await t.run(async (ctx) => {
@@ -276,7 +276,11 @@ describe("Convex boundaries: deletion and freeze", () => {
         priority: 0,
         capacity: 100,
         fed: 100,
-        spent: 0,
+        spent: 30,
+        pendingFedAdjustment: 5,
+        rule: "cron",
+        cronInterval: { interval: 1, unit: "months" },
+        cronNextDate: Date.UTC(2027, 0, 1, 5),
       });
       const childId = await ctx.db.insert("pipes", {
         userId,
@@ -313,8 +317,11 @@ describe("Convex boundaries: deletion and freeze", () => {
     }));
 
     expect(state.job?.phase).toBe("complete");
-    expect(state.parent).toMatchObject({ fed: 140, spent: 10 });
-    expect(state.parent?.rule).toBe("instant_settlement");
+    expect(state.parent).toMatchObject({
+      capacity: 100, fed: 105, spent: 0, pendingFedAdjustment: 0, rule: "instant_settlement",
+    });
+    expect(state.parent?.cronInterval).toBeUndefined();
+    expect(state.parent?.cronNextDate).toBeUndefined();
     expect(state.child).toBeNull();
     const history = await t.run(ctx => ctx.db.query("events").collect());
     expect(history.find(event => event.type === "transaction")).toMatchObject({

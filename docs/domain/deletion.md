@@ -41,8 +41,9 @@ across the selected pipe and all descendants. Finalization verifies each total
 and adds it once to the immediate parent's corresponding stored amount.
 Capacity disappears with the subtree. Only the surviving parent's tree
 redistributes funding, so siblings can receive money while spending remains
-on the parent. Deleting a root transfers nothing. History retention has no
-effect on this accounting.
+on the parent. A root that loses its final child
+[settles immediately](accounting.md#d020-childless-root-settlement).
+Deleting a root transfers nothing. History retention has no effect on this accounting.
 
 An idempotent job freezes the subtree and processes indexed event perspectives
 in bounded scheduled batches. Each financial operation is validated completely
@@ -55,8 +56,7 @@ The job records completion atomically with inheritance for safe retries.
 Existing jobs with a numeric `initialBalance` still validate and credit their
 original net amount. New jobs store all three totals in that field so changes
 that cancel out in the net are detected. Title-usage cleanup remains owned by
-the existing stale-usage maintenance job. Finalization follows the
-[childless-root invariant](accounting.md#d020-childless-root-settlement).
+the existing stale-usage maintenance job.
 
 Jobs persist `historySource: "events"`. Active jobs without that marker are
 rejected rather than reinterpreting a retired transaction cursor. Legacy jobs

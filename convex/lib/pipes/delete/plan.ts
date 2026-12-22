@@ -1,5 +1,6 @@
 import { assertSafeAmount } from "../../../../domain/money";
-import { buildChildrenMap, computePipeTree } from "../../../../domain/pipes";
+import { buildChildrenMap, calculatePipeSettlement, computePipeTree } from "../../../../domain/pipes";
+import { childlessRootRule } from "../../../../domain/pipes/rules";
 
 type DeletionPipe<TPipeId extends string> = {
   _id: TPipeId;
@@ -19,14 +20,33 @@ export function matchesDeletionBalance(initial: DeletionBalance | number, curren
     initial.pendingFedAdjustment === current.pendingFedAdjustment;
 }
 
-export function inheritedAmounts(parent: DeletionPipe<string>, balance: DeletionBalance | number) {
-  // Finish already frozen legacy jobs with their original net credit.
-  if (typeof balance === "number") return { fed: assertSafeAmount((parent.fed ?? 0) + balance) };
-  return {
-    fed: assertSafeAmount((parent.fed ?? 0) + balance.fed),
-    spent: assertSafeAmount((parent.spent ?? 0) + balance.spent),
-    pendingFedAdjustment: assertSafeAmount((parent.pendingFedAdjustment ?? 0) + balance.pendingFedAdjustment),
-  };
+export function deletionParentPatch(
+  pipes: readonly DeletionPipe<string>[],
+  parent: DeletionPipe<string>,
+  removedId: string,
+  balance: DeletionBalance | number,
+  now: number,
+) {
+  // Already frozen legacy jobs transfer only their original net credit.
+  const inherited = typeof balance === "number"
+    ? { fed: assertSafeAmount((parent.fed ?? 0) + balance) }
+    : {
+        fed: assertSafeAmount((parent.fed ?? 0) + balance.fed),
+        spent: assertSafeAmount((parent.spent ?? 0) + balance.spent),
+        pendingFedAdjustment: assertSafeAmount((parent.pendingFedAdjustment ?? 0) + balance.pendingFedAdjustment),
+      };
+  if (parent.parentId || pipes.some(pipe => pipe.parentId === parent._id && pipe._id !== removedId)) {
+    return inherited;
+  }
+
+  const { patch } = calculatePipeSettlement({
+    capacity: parent.capacity ?? 0,
+    spent: parent.spent ?? 0,
+    pendingFedAdjustment: parent.pendingFedAdjustment,
+    ...inherited,
+    ...childlessRootRule,
+  }, { now });
+  return { ...patch, ...childlessRootRule };
 }
 
 export function planPipeDeletion<TPipeId extends string>(

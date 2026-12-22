@@ -80,3 +80,38 @@ export function buildPipeRulePatch(pipe: RuleState, command: RuleConfiguration, 
   }
   return patch;
 }
+
+export const childlessRootRule = {
+  rule: "instant_settlement",
+  capUpdateValue: undefined,
+  cronInterval: undefined,
+  cronNextDate: undefined,
+  contingencyPipeId: undefined,
+} as const;
+
+/** Repair topology-owned rules without advancing a pending monthly reset. */
+export function topologyRulePatch(
+  pipe: RuleState & { parentId?: string; contingencyPipeId?: string },
+  hasChildren: boolean,
+  now: number,
+) {
+  if (!hasChildren && pipe.parentId) return null;
+  const hasOptions = pipe.capUpdateValue !== undefined || pipe.contingencyPipeId !== undefined;
+  if (!hasChildren) {
+    if (pipe.rule === "instant_settlement" && !hasOptions &&
+        pipe.cronInterval === undefined && pipe.cronNextDate === undefined) return null;
+    return childlessRootRule;
+  }
+
+  const { cronInterval, cronNextDate } = pipe;
+  if (pipe.rule === "cron" && cronInterval?.unit === "months" && cronInterval.interval === 1 &&
+      cronNextDate !== undefined && isMonthlyResetDate(cronNextDate)) {
+    return hasOptions ? { capUpdateValue: undefined, contingencyPipeId: undefined } : null;
+  }
+  return { ...monthlyParentRule(now), contingencyPipeId: undefined };
+}
+
+function isMonthlyResetDate(timestamp: number) {
+  const date = new Date(timestamp);
+  return timestamp === Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1, CRON_ANCHOR_HOUR);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPipeRulePatch, monthlyParentRule, selfDestructProgress } from "./rules";
+import { buildPipeRulePatch, monthlyParentRule, selfDestructProgress, topologyRulePatch } from "./rules";
 
 const now = Date.UTC(2026, 8, 20, 17);
 const deadline = Date.UTC(2026, 8, 21, 5);
@@ -31,5 +31,46 @@ describe("monthly parent schedule", () => {
     [Date.UTC(2028, 1, 29, 22), Date.UTC(2028, 2, 1, 5)],
   ])("selects the first occurrence strictly after %s", (clock, expected) => {
     expect(monthlyParentRule(clock).cronNextDate).toBe(expected);
+  });
+});
+
+describe("existing pipe schedules", () => {
+  const parent = { parentId: "root", capacity: -100 };
+  const monthly = { interval: 1, unit: "months" } as const;
+  const overdue = Date.UTC(2026, 8, 1, 5);
+  const next = Date.UTC(2026, 9, 1, 5);
+
+  it.each([
+    { rule: undefined },
+    { rule: "self_destruct", cronNextDate: deadline },
+    { rule: "instant_settlement" },
+    { rule: "cron", cronInterval: monthly, cronNextDate: overdue + 1 },
+    { rule: "cron", cronInterval: monthly, cronNextDate: Date.UTC(2026, 8, 2, 5) },
+    { rule: "cron", cronInterval: { interval: 2, unit: "months" }, cronNextDate: overdue },
+  ] as const)("replaces an incompatible parent rule (%j) with the next monthly reset", stale => {
+    expect(topologyRulePatch({ ...parent, ...stale }, true, now)).toMatchObject({
+      rule: "cron", cronInterval: monthly, cronNextDate: next,
+    });
+  });
+
+  it("keeps a valid parent deadline even when overdue and removes stale options once", () => {
+    const pipe = { ...parent, rule: "cron", cronInterval: monthly, cronNextDate: overdue } as const;
+    expect(topologyRulePatch(pipe, true, now)).toBeNull();
+    const stale = { ...pipe, capUpdateValue: 0, contingencyPipeId: "donor" };
+    const patch = topologyRulePatch(stale, true, now);
+    expect({ ...stale, ...patch }).toEqual(pipe);
+  });
+
+  it("leaves non-root leaves configurable, including a parent that became a leaf", () => {
+    for (const pipe of [parent, { ...parent, ...monthlyParentRule(now) }]) {
+      expect(topologyRulePatch(pipe, false, now)).toBeNull();
+    }
+  });
+
+  it("repairs a childless root's options once", () => {
+    const root = { capacity: 100, ...monthlyParentRule(now), contingencyPipeId: "donor" };
+    const updated = { ...root, ...topologyRulePatch(root, false, now) };
+    expect(updated).toEqual({ capacity: 100, rule: "instant_settlement" });
+    expect(topologyRulePatch(updated, false, now)).toBeNull();
   });
 });

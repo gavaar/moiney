@@ -103,7 +103,9 @@ describe("processPipeDeletionOperation finalization", () => {
 
     expect(ctx.db.patch).toHaveBeenCalledWith("pipes", "parent", {
       fed: 130,
+      spent: 0,
       rule: "instant_settlement",
+      contingencyPipeId: undefined,
       capUpdateValue: undefined,
       cronNextDate: undefined,
       cronInterval: undefined,
@@ -162,7 +164,9 @@ describe("processPipeDeletionOperation finalization", () => {
 
     expect(ctx.db.patch).toHaveBeenCalledWith("pipes", "parent", {
       fed: 120,
+      spent: 0,
       rule: "instant_settlement",
+      contingencyPipeId: undefined,
       capUpdateValue: undefined,
       cronNextDate: undefined,
       cronInterval: undefined,

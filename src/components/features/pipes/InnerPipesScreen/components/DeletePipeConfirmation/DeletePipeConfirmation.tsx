@@ -45,6 +45,7 @@ export function DeletePipeConfirmation({ visible, onClose, pipeId, onDeleted }: 
   const pipe = pipeId ? pipesById?.[pipeId] ?? null : null;
 
   const parent = pipe?.parentId ? pipesById?.[pipe.parentId] : undefined;
+  const settlesImmediately = parent && !parent.parentId && childrenByParent.get(parent.id)?.length === 1;
   const subtreeIds = useMemo(
     () => getSubtreePipeIds(childrenByParent, pipeId) ?? [],
     [pipeId, childrenByParent],
@@ -121,7 +122,9 @@ export function DeletePipeConfirmation({ visible, onClose, pipeId, onDeleted }: 
               </View>
               {parent ? (
                 <Text className="text-muted text-sm">
-                  {parent.name} will receive the funding, spending and pending adjustments from these pipes. Funds may then move to other pipes by priority.
+                  {settlesImmediately
+                    ? `${parent.name} will lose its last child and settle immediately. Its new balance will include funding, spending and pending adjustments from these pipes.`
+                    : `${parent.name} will receive the funding, spending and pending adjustments from these pipes. Funds may then move to other pipes by priority.`}
                 </Text>
               ) : null}
               <Input
