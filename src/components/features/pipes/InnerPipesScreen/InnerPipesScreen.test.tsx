@@ -428,6 +428,136 @@ describe("InnerPipesScreen", () => {
     expect(screen.getByTestId("bar-capacity-fill")).toBeDefined();
   });
 
+  it("explains tracked spending with this pipe and each direct child subtree exactly once", async () => {
+    const user = userEvent.setup();
+    const parent = { ...childPipe1, id: "parent", name: "Household", spent: 18000, pendingFedAdjustment: 1000 };
+    const groceries = { ...childPipe2, parentId: parent.id, name: "Groceries", spent: 5000 };
+    const rent = { ...childPipe1, parentId: parent.id, spent: 3000 };
+    const fruit = { ...groceries, id: "fruit", parentId: groceries.id, name: "Fruit", spent: 2000 };
+    mockMonthlySpending = [{ pipeId: parent.id, netSpendingCents: 99900 }];
+    const catalog = {
+      ...baseMock,
+      selectedPipePath: [parent.id],
+      selectedPipe: parent,
+      allPipes: [parent, groceries, rent, fruit],
+      childrenByParent: new Map([[parent.id, [groceries, rent]], [groceries.id, [fruit]]]),
+    };
+    mockUsePipeSelection.mockReturnValue(catalog);
+    const { rerender } = render(<InnerPipesScreen />);
+    const trigger = screen.getByRole("button", { name: /spent 180.00.*spending breakdown/i, expanded: false });
+    await user.click(trigger);
+    const details = within(screen.getByTestId("popover-content"));
+    expect(details.getByLabelText("This pipe, 100.00")).toBeTruthy();
+    expect(details.getByLabelText("Groceries, 50.00")).toBeTruthy();
+    expect(details.getByLabelText("Rent, 30.00")).toBeTruthy();
+    expect(details.getByLabelText("Total, 180.00")).toBeTruthy();
+    expect(details.queryByText("Fruit")).toBeNull();
+
+    const refund = { ...rent, spent: -5000 };
+    const updatedParent = { ...parent, spent: -1200 };
+    mockUsePipeSelection.mockReturnValue({
+      ...catalog,
+      selectedPipe: updatedParent,
+      allPipes: [updatedParent, groceries, refund, fruit],
+      childrenByParent: new Map([[parent.id, [groceries, refund]], [groceries.id, [fruit]]]),
+    });
+    rerender(<InnerPipesScreen />);
+    expect(details.getByLabelText("This pipe, -12.00")).toBeTruthy();
+    expect(details.getByLabelText("Rent, -50.00")).toBeTruthy();
+    expect(details.getByLabelText("Total, -12.00")).toBeTruthy();
+    await user.click(screen.getByTestId("popover-backdrop"));
+    expect(screen.queryByTestId("popover-content")).toBeNull();
+    expect(baseMock.selectPipe).not.toHaveBeenCalled();
+  });
+
+  it("lets a large breakdown scroll independently and keeps the total for all children", async () => {
+    const user = userEvent.setup();
+    const parent = { ...childPipe1, id: "parent", name: "Household", spent: 20100 };
+    const children = Array.from({ length: 200 }, (_, index) => ({
+      ...childPipe2,
+      id: `child-${index}`,
+      parentId: parent.id,
+      name: `Budget ${index}`,
+      spent: 100,
+    }));
+    mockUsePipeSelection.mockReturnValue({
+      ...baseMock,
+      selectedPipePath: [parent.id],
+      selectedPipe: parent,
+      allPipes: [parent, ...children],
+      childrenByParent: new Map([[parent.id, children]]),
+    });
+    render(<InnerPipesScreen />);
+    await user.click(screen.getByRole("button", { name: /spending breakdown/i }));
+    const details = within(screen.getByTestId("popover-content"));
+    const first = details.getByLabelText("Budget 0, 1.00");
+    expect(first.closest('[data-testid="amount-form-scroll"]')).toBeNull();
+    expect(details.getAllByLabelText(/^Budget /).length).toBeLessThan(children.length);
+    expect(details.getByLabelText("This pipe, 1.00")).toBeTruthy();
+    expect(details.getByLabelText("Total, 201.00")).toBeTruthy();
+    await user.click(first);
+    expect(screen.getByTestId("popover-content")).toBeTruthy();
+  });
+
+  function selectParentWithSpending(id: string, spent: number) {
+    const parent = { ...childPipe1, id, spent };
+    const child = { ...childPipe2, parentId: id, spent: 3000 };
+    mockUsePipeSelection.mockReturnValue({
+      ...baseMock,
+      selectedPipePath: [id],
+      selectedPipe: parent,
+      allPipes: [parent, child],
+      childrenByParent: new Map([[id, [child]]]),
+    });
+  }
+
+  it("dismisses the breakdown when the screen loses focus and leaves it closed on return", async () => {
+    const user = userEvent.setup();
+    selectParentWithSpending("parent", 4500);
+    const { rerender } = render(<InnerPipesScreen />);
+    await user.click(screen.getByRole("button", { name: /spending breakdown/i }));
+    expect(screen.getByLabelText("This pipe, 15.00")).toBeTruthy();
+
+    focused = false;
+    rerender(<InnerPipesScreen />);
+    expect(screen.queryByTestId("popover-content")).toBeNull();
+    focused = true;
+    rerender(<InnerPipesScreen />);
+    expect(screen.getByRole("button", { name: /spending breakdown/i, expanded: false })).toBeTruthy();
+  });
+
+  it("dismisses the breakdown when pipe details collapse", async () => {
+    const user = userEvent.setup();
+    selectParentWithSpending("parent", 4500);
+    render(<InnerPipesScreen />);
+    await user.click(screen.getByRole("button", { name: /spending breakdown/i }));
+    expect(screen.getByLabelText("This pipe, 15.00")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Collapse Pipe details" }));
+    expect(screen.queryByTestId("popover-content")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Expand Pipe details" }));
+    expect(screen.getByRole("button", { name: /spending breakdown/i, expanded: false })).toBeTruthy();
+  });
+
+  it("keeps the breakdown on the selected parent and hides it when there is no own spending", async () => {
+    const user = userEvent.setup();
+    selectParentWithSpending("a", 0);
+    const { rerender } = render(<InnerPipesScreen />);
+    await user.click(screen.getByRole("button", { name: /spending breakdown/i }));
+    expect(screen.getByLabelText("This pipe, -30.00")).toBeTruthy();
+    expect(screen.getByLabelText("Total, 0.00")).toBeTruthy();
+    selectParentWithSpending("b", 4500);
+    rerender(<InnerPipesScreen />);
+    expect(screen.queryByTestId("popover-content")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /spending breakdown/i, expanded: false }));
+    expect(screen.getByLabelText("This pipe, 15.00")).toBeTruthy();
+    selectParentWithSpending("b", 3000);
+    rerender(<InnerPipesScreen />);
+    expect(screen.queryByTestId("popover-content")).toBeNull();
+    expect(screen.getByTestId("bar-spent-fill")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /spending breakdown/i })).toBeNull();
+  });
+
   it("uses the same shared donor estimate in the spent bar and the coverage pill", () => {
     const root = { ...childPipe1, id: "root", name: "Main" };
     const donor = { ...childPipe1, id: "donor", parentId: "root", name: "Reserve", fed: 10000, capacity: 10000, spent: 4000 };
@@ -447,6 +577,7 @@ describe("InnerPipesScreen", () => {
     expect(screen.getByTestId("bar-spent-coverage-fill").style.width).toBe("40%");
     expect(screen.getByText("80.00")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Possible coverage provided, 40.00, estimated" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /spending breakdown/i })).toBeNull();
   });
 
   it("uses boiler contributions for detail bars and growth", () => {

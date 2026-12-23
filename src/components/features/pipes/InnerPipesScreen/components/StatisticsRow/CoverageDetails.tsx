@@ -1,4 +1,4 @@
-import { Text, useWindowDimensions, View } from "react-native";
+import { Text, View } from "react-native";
 import { formatAmount } from "@/lib/format";
 import { colors } from "@/lib/styles";
 import { Icon, safeIconName, type IconName } from "@ui/Icon";
@@ -22,13 +22,12 @@ type CoverageProps = {
 };
 
 export function CoverageDetails({ source, donor, amountCents }: CoverageProps) {
-  const { width } = useWindowDimensions();
   const demand = Math.max(0, source.spent - source.capacity);
   const available = Math.max(0, donor.fed - donor.spent);
   const uncovered = demand - amountCents;
 
   return (
-    <View className="gap-2" style={{ width: Math.min(320, width * 0.85 - 18) }}>
+    <View className="gap-2" style={{ width: 320, maxWidth: "100%" }}>
       <Text className="text-warning text-sm">Estimate · Funding is not reserved</Text>
       <AmountRow label="Above capacity" value={demand} />
       <View className="gap-1">
@@ -54,11 +53,10 @@ type CoverageProvidedProps = {
 };
 
 export function CoverageProvidedDetails({ donor, allocations, amountCents }: CoverageProvidedProps) {
-  const { width } = useWindowDimensions();
   const available = Math.max(0, donor.fed - donor.spent);
 
   return (
-    <View className="gap-2" style={{ width: Math.min(320, width * 0.85 - 18) }}>
+    <View className="gap-2" style={{ width: 320, maxWidth: "100%" }}>
       <Text className="text-warning text-sm">Estimate · Funding is not reserved</Text>
       <AmountRow label="Available funding" value={available} />
       <View className="gap-2 border-y border-border py-2">

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   calculatePipeSettlement,
   computePipeTree,
+  ownPipeSpending,
   recalculatePipes,
   shouldTriggerPipeRule,
   splitEvenly,
@@ -208,5 +209,16 @@ describe("recalculatePipes", () => {
       { _id: "root", fed: 600 },
       { _id: "child", fed: 400 },
     ]);
+  });
+});
+
+describe("ownPipeSpending", () => {
+  it.each([
+    { total: 18000, children: [5000, 3000], own: 10000 },
+    { total: 0, children: [5000, -3000], own: -2000 },
+    { total: -100, children: [-300, 200], own: 0 },
+    { total: -100, children: [], own: -100 },
+  ])("separates signed child totals from $total cents", ({ total, children, own }) => {
+    expect(ownPipeSpending(total, children.map(spent => ({ spent })))).toBe(own);
   });
 });

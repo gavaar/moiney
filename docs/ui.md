@@ -97,7 +97,9 @@ decisions.
 - Application code uses `src/components/ui/Input/Input.tsx`, not its variant
   components directly. Preserve the dispatcher contract unless an approved
   refactor replaces it.
-- `Popover` uses a native modal for menus. Input choices share the virtualized
+- `Popover` uses a native modal and scrolls its content by default. A virtualized
+  list inside a popover owns scrolling and sets `scrollable={false}` on the popover.
+  Input choices share the virtualized
   `OptionList` and accessible `OptionRow` primitives; input variants own their
   selection policy and content. `OptionRow` owns standard selected-row
   presentation. Select keeps its modal picker. Collapsible-select overlays its

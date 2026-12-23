@@ -112,7 +112,7 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
           {
             value: "stats",
             label: "Stats",
-            renderContent: () => (
+            renderContent: (visible) => (
               <ScrollView
                 style={{ flexGrow: 0 }}
                 contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
@@ -120,6 +120,9 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
               >
                 <PipeBars
                   {...balances}
+                  breakdown={focused && visible && selectedPipe
+                    ? { pipeId: selectedPipe.id, children }
+                    : undefined}
                   contributedFed={selectedPipe?.sourceType === "boiler" ? selectedPipe.contributedFed : undefined}
                   instantLeaf={children.length === 0 && selectedPipe?.rule === "instant_settlement"}
                   coverageProvidedCents={coverageProvided?.amountCents}

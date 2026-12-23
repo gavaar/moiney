@@ -35,6 +35,13 @@ Detail bars show fed, capacity (including zero), nonzero boiler contributions,
 and spent on one scale. Only an instant-settlement leaf with zero tracked
 spending and no projected coverage hides the spent row.
 
+When a parent has nonzero spending or refunds of its own, its Spent row opens
+a breakdown. Each direct child contributes its signed subtree total once.
+Subtracting those contributions from the catalog total gives “This pipe”,
+including [inherited spending](deletion.md#d002-pipe-deletion-and-transaction-history).
+The breakdown uses current tracked amounts even when they cancel to zero.
+Monthly transaction totals and possible coverage are excluded.
+
 The non-boiler remaining amount is `capacity - spent` using tracked balances.
 For negative capacity this is the signed gap against the repayment target.
 The popover compares capacity and spent on one signed scale, splitting spent

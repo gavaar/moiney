@@ -13,6 +13,8 @@ type PopoverProps = {
   anchorRef: React.RefObject<ViewInstance | null>;
   children: React.ReactNode;
   anchorPosition?: AnchorPosition;
+  /** Disable the outer scroll view when the content owns a virtualized list. */
+  scrollable?: boolean;
 };
 
 const GAP = 4;
@@ -55,6 +57,7 @@ export function Popover({
   anchorRef,
   children,
   anchorPosition = "bottom-start",
+  scrollable = true,
 }: PopoverProps) {
   const [triggerRect, setTriggerRect] = useState({ x: 0, y: 0, width: 0, height: 0 });
   const [contentSize, setContentSize] = useState({ width: 0, height: 0 });
@@ -80,6 +83,16 @@ export function Popover({
     [anchorPosition, triggerRect.x, triggerRect.width, contentSize.width, windowWidth],
   );
 
+  const content = (
+    <Pressable
+      accessible={false}
+      style={{ flexShrink: 1 }}
+      onPress={(e: GestureResponderEvent) => e.stopPropagation()}
+    >
+      {children}
+    </Pressable>
+  );
+
   return (
     <RNModal transparent visible={visible} onRequestClose={onClose} onShow={onBackShow} animationType="fade">
       <Pressable testID="popover-backdrop" className="flex-1" onPress={onClose}>
@@ -99,11 +112,7 @@ export function Popover({
             setContentSize({ width, height });
           }}
         >
-          <ScrollView style={{ flexShrink: 1 }}>
-            <Pressable onPress={(e: GestureResponderEvent) => e.stopPropagation()}>
-              {children}
-            </Pressable>
-          </ScrollView>
+          {scrollable ? <ScrollView style={{ flexShrink: 1 }}>{content}</ScrollView> : content}
         </View>
       </Pressable>
     </RNModal>

@@ -16,7 +16,7 @@ export function RemainingCapacityDetails({
   fed,
   pendingFedAdjustment,
 }: Props) {
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
   const rowHeight = 20 * fontScale;
   // These are net current-cycle amounts, not a replay of historical expenses.
   const simple = spent - pendingFedAdjustment;
@@ -58,7 +58,7 @@ export function RemainingCapacityDetails({
   });
 
   return (
-    <View style={{ width: Math.min(320, width * 0.85 - 18) }}>
+    <View style={{ width: 320, maxWidth: "100%" }}>
       <View className="flex-row items-center gap-2 my-2">
         <View className="gap-2">
           <Text className="text-text text-sm" style={{ lineHeight: 20 }}>capacity</Text>

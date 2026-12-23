@@ -4,6 +4,7 @@ export {
   calculatePipeAllocations,
   computePipeDerivedValues,
   computePipeTree,
+  ownPipeSpending,
   recalculatePipes,
   shouldTriggerPipeRule,
   splitEvenly,

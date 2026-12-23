@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Dimensions } from "react-native";
 import { Popover } from "./Popover";
@@ -35,23 +35,20 @@ describe("Popover", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("limits content to 85 percent of the viewport width", () => {
-    const anchorRef = {
-      current: {
-        measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) =>
-          callback(10, 10, 40, 40),
-      },
-    } as any;
-
+  it.each([true, false])("keeps open content within the viewport on resize (scrollable=%s)", (scrollable) => {
     render(
-      <Popover visible onClose={() => {}} anchorRef={anchorRef}>
+      <Popover visible onClose={() => {}} anchorRef={{ current: null }} scrollable={scrollable}>
         <span>A long popover label</span>
       </Popover>,
     );
 
-    expect(screen.getByTestId("popover-content").style.maxWidth).toBe(
-      `${Dimensions.get("window").width * 0.85}px`,
-    );
+    const content = screen.getByTestId("popover-content");
+    expect(content.style.maxWidth).toBe(`${Dimensions.get("window").width * 0.85}px`);
+
+    // At this width the side margins are more restrictive than the percentage cap.
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(200);
+    fireEvent(window, new Event("resize"));
+    expect(content.style.maxWidth).toBe(`${200 - 2 * 16}px`);
   });
 
   it("keeps tall content within the viewport with a 16px top and bottom margin", () => {

@@ -198,6 +198,11 @@ type PipeTotals = {
   pendingFedAdjustment?: number;
 };
 
+/** Catalog children already include their descendants. Subtract each direct child once. */
+export function ownPipeSpending(totalSpent: number, children: readonly { spent: number }[]) {
+  return totalSpent - children.reduce((sum, child) => sum + child.spent, 0);
+}
+
 export function computePipeDerivedValues(
   pipe: Partial<PipeTotals>,
   children: readonly Partial<PipeTotals>[],
