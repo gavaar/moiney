@@ -317,6 +317,7 @@ describe("Convex boundaries: pipes, rules, and scheduling", () => {
       name: "Coffee",
       icon: "cafe",
       priority: 0,
+      fundingMode: "automatic",
       capacity: 400,
       parentId,
     });

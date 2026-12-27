@@ -52,11 +52,12 @@ describe("legacy self-destruct correction", () => {
     expect(selfDestructCorrection({ ...event, before: event.after }, -20)).toBeNull();
   });
 
-  it("keeps signed adjustments on the parent and funds only the sibling with room", () => {
+  it("keeps signed adjustments on the parent and funds only the automatic sibling with room", () => {
     const parent = { _id: "home", priority: 1, capacity: 0, fed: 0, spent: 30, pendingFedAdjustment: 5 };
     const full = { _id: "full", parentId: "home", priority: 1, capacity: 40, fed: 40, spent: 0 };
     const budget = { _id: "budget", parentId: "home", priority: 1, capacity: 100, fed: 80, spent: 0 };
-    const changes = correctedTreeBalances([budget, parent, full], parent, {
+    const manual = { _id: "trip", parentId: "home", priority: 0, capacity: 100, fed: 0, spent: 0, fundingMode: "manual" } as const;
+    const changes = correctedTreeBalances([budget, parent, full, manual], parent, {
       fed: 20, spent: 15, pendingFedAdjustment: -5,
     });
 

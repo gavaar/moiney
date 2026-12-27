@@ -73,6 +73,44 @@ describe("pipe wizard saves", () => {
     expect(await t.run(ctx => ctx.db.get("pipes", root))).toEqual(before);
   });
 
+  it("reconciles an intermediate pipe immediately on opting in and keeps its funds on opting out", async () => {
+    const { t, auth } = await setup();
+    const root = await auth.mutation(api.pipes.addFeed, { name: "Main", icon: "wallet", initialFed: 60 });
+    const group = await auth.mutation(api.pipes.addPipe, {
+      parentId: root, name: "Travel", icon: "map", priority: 1, capacity: 100,
+    });
+    const child = await auth.mutation(api.pipes.addPipe, {
+      parentId: group, name: "Train", icon: "train", priority: 1, capacity: 100, fundingMode: "automatic",
+    });
+    const balances = () => t.run(ctx => Promise.all([root, group, child].map(async id =>
+      (await ctx.db.get("pipes", id))?.fed,
+    )));
+    expect(await balances()).toEqual([60, 0, 0]);
+    await auth.mutation(api.pipes.updatePipe, { pipeId: group, fundingMode: "automatic" });
+    expect(await balances()).toEqual([0, 0, 60]);
+
+    await auth.mutation(api.pipes.updatePipe, { pipeId: group, fundingMode: "manual" });
+    expect(await balances()).toEqual([0, 0, 60]);
+    await auth.mutation(api.financialOperations.create, { to: root, title: "Income", value: 50, date: 1 });
+    expect(await balances()).toEqual([50, 0, 60]);
+    const catalog = await auth.query(api.pipes.getPipes, {});
+    expect(catalog.find(pipe => pipe._id === root)).toMatchObject({ capacity: 100, fed: 110 });
+    expect(catalog.find(pipe => pipe._id === group)).toMatchObject({ capacity: 100, fed: 60, fundingMode: "manual" });
+  });
+
+  it("uses the saved mode and capacity together when collecting excess or drawing credit", async () => {
+    const { t, auth } = await setup();
+    const root = await auth.mutation(api.pipes.addFeed, { name: "Main", icon: "wallet", initialFed: 80 });
+    const pipeId = await auth.mutation(api.pipes.addPipe, {
+      parentId: root, name: "Trip", icon: "map", priority: 1, capacity: 100, fundingMode: "automatic",
+    });
+    await auth.mutation(api.pipes.updatePipe, { pipeId, fundingMode: "manual", capacity: 20 });
+    expect(await t.run(ctx => ctx.db.get("pipes", pipeId))).toMatchObject({ capacity: 20, fed: 80 });
+    await auth.mutation(api.pipes.updatePipe, { pipeId, fundingMode: "automatic", capacity: -50 });
+    expect(await t.run(ctx => ctx.db.get("pipes", pipeId))).toMatchObject({ capacity: -50, fed: -50 });
+    expect(await t.run(ctx => ctx.db.get("pipes", root))).toMatchObject({ fed: 130 });
+  });
+
   it.each(["updatePipe", "updatePipeRule"] as const)("enforces instant-only childless feeds through %s", async endpoint => {
     const { t, auth } = await setup();
     const root = await auth.mutation(api.pipes.addFeed, { name: "Wallet", icon: "pipe", initialFed: 1000 });

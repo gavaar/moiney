@@ -228,7 +228,12 @@ export async function updatePipeOperation(
   if (command.contingencyPipeId != null) {
     await assertContingencyTarget(ctx, userId, pipe._id, command.contingencyPipeId);
   }
-  if (command.priority !== undefined || command.capacity !== undefined || command.ruleConfig !== undefined) {
+  if (
+    patch.fundingMode === "automatic" ||
+    command.priority !== undefined ||
+    command.capacity !== undefined ||
+    command.ruleConfig !== undefined
+  ) {
     await reconcileAffectedPipeRoots(ctx, [command.pipeId]);
   }
   return null;

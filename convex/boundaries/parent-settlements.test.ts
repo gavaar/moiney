@@ -21,10 +21,12 @@ async function setup() {
   const root = await auth.mutation(api.pipes.addFeed, { name: "Main", icon: "wallet", sourceType: "boiler", contributedFed: 500 });
   const parent = await auth.mutation(api.pipes.addPipe, {
     parentId: root, name: "Home", icon: "home", priority: 1, capacity: 100,
+    fundingMode: "automatic",
     ruleConfig: { rule: "instant_settlement", capUpdateValue: 25 },
   });
   const leaf = await auth.mutation(api.pipes.addPipe, {
     parentId: parent, name: "Coffee", icon: "cafe", priority: 2, capacity: 100,
+    fundingMode: "automatic",
     ruleConfig: { rule: "cron", ...monthly, starting: due },
   });
   return { t, auth, userId, root, parent, leaf };
@@ -56,10 +58,12 @@ it.each([
   const { t, auth, parent, leaf } = await setup();
   const sibling = await auth.mutation(api.pipes.addPipe, {
     parentId: parent, name: "Tea", icon: "cafe", priority: 3, capacity: 100,
+    fundingMode: "automatic",
   });
   await t.run(ctx => ctx.db.patch("pipes", leaf, { fed: 100, spent, pendingFedAdjustment }));
   const child = await auth.mutation(api.pipes.addPipe, {
     parentId: leaf, name: "Beans", icon: "cafe", priority: 1, capacity: 40,
+    fundingMode: "automatic",
   });
 
   expect(await t.run(ctx => ctx.db.get("pipes", leaf))).toMatchObject({

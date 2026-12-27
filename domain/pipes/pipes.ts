@@ -348,9 +348,10 @@ function distributeFed<TPipeId extends string>(
 }
 
 export function recalculatePipes<TPipeId extends string>(
-  pipes: {
+  pipes: readonly {
     _id: TPipeId;
     parentId?: TPipeId;
+    fundingMode?: FundingMode;
     priority: number;
     capacity?: number;
     fed?: number;
@@ -358,13 +359,18 @@ export function recalculatePipes<TPipeId extends string>(
 ): { _id: TPipeId; fed: number }[] {
   if (pipes.length === 0) return [];
 
-  const computed = computePipeTree(pipes);
-  const childrenByParent = buildChildrenMap(pipes);
+  // Each manual pipe starts a separate funding tree. Its automatic children
+  // still reconcile locally, while the original hierarchy retains all balances.
+  const fundingForest = pipes.map(pipe =>
+    pipeFundingMode(pipe) === "manual" ? { ...pipe, parentId: undefined } : pipe,
+  );
+  const computed = computePipeTree(fundingForest);
+  const childrenByParent = buildChildrenMap(fundingForest);
 
   const fedById = new Map<TPipeId, number>();
   const rootIds: TPipeId[] = [];
 
-  for (const pipe of pipes) {
+  for (const pipe of fundingForest) {
     fedById.set(pipe._id, pipe.fed ?? 0);
     if (!pipe.parentId) {
       rootIds.push(pipe._id);

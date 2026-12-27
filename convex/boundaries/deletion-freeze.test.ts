@@ -56,6 +56,7 @@ describe("Convex boundaries: deletion and freeze", () => {
         name: "Coffee",
         icon: "cafe",
         priority: 0,
+        fundingMode: "automatic",
         capacity: 200,
         parentId,
       },

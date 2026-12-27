@@ -40,8 +40,8 @@ Deletion freezes separate signed totals for `fed`, `spent`, and
 across the selected pipe and all descendants. Finalization verifies each total
 and adds it once to the immediate parent's corresponding stored amount.
 Capacity disappears with the subtree. Only the surviving parent's tree
-redistributes funding, so siblings can receive money while spending remains
-on the parent. A root that loses its final child
+redistributes funding, so [automatic siblings](accounting.md#funding-mode) can
+receive money while spending remains on the parent. A root that loses its final child
 [settles immediately](accounting.md#d020-childless-root-settlement).
 Deleting a root transfers nothing. History retention has no effect on this accounting.
 
@@ -90,12 +90,12 @@ operations remain allowed in unrelated trees, with the stated scope:
   affected tree.
 - Transfer and pay-by-transfer creation and value edits reconcile only their
   two affected trees.
-- Child creation, rule updates, and capacity or priority edits reconcile only
-  their one affected tree.
+- Child creation, rule updates, enabling automatic funding, and capacity or
+  priority edits reconcile only their one affected tree.
 
-Every member of each affected accounting tree is checked for a freeze before
-reconciliation. Value edits retain current-period accounting, transfer topology,
-and pay-by-transfer logical spending, pending adjustment, and payer-liquidity
+Every member of each affected accounting tree, including manual branches, is
+checked for a freeze before reconciliation. Value edits retain current-period
+accounting, transfer topology, and pay-by-transfer logical spending, pending adjustment, and payer-liquidity
 policies from [transactions](transactions.md) and [accounting](accounting.md).
 This list does not assert unrelated-tree support for every operation; in
 particular, [structural editing](transactions.md#d017-transaction-structural-editing)

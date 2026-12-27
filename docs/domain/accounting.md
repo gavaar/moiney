@@ -38,6 +38,16 @@ An existing inner pipe with no stored mode reads as `automatic`. The backfill
 records that choice only where missing, preserving balances, schedules, history
 and any mode selected before the backfill reaches the pipe.
 
+Automatic reconciliation follows only links with automatic funding. A manual
+pipe and its descendants contribute neither demand nor excess to its parent.
+The manual pipe acts as a local root for its own automatic children, including
+priority ordering and the distribution of deficits. A negative capacity draws
+credit automatically only across an automatic link.
+
+Switching to manual preserves current funding. Switching to automatic
+immediately reconciles using the saved settings. Both modes keep the complete
+hierarchy for subtree totals, settlement, inheritance and deletion freezes.
+
 ## D008: Rule Execution And Cap Update
 
 Status: Implemented
@@ -72,9 +82,9 @@ Settlement clears `spent` and any stored pending adjustment.
   and sets `capacity = capacity - spent + capUpdateValue`. Otherwise capacity
   stays unchanged.
 
-Normal redistribution follows settlement and can immediately fund the same
-child or a sibling. Scheduled resets return balances before redistribution, so
-a donor can only cover later groups with funds it still holds.
+[Automatic reconciliation](#funding-mode) follows settlement and can immediately
+fund an automatic child or sibling. Scheduled resets return balances before
+redistribution, so a donor can only cover later groups with funds it still holds.
 
 `instant_settlement` triggers whenever transaction creation or a value edit
 changes logical `spent`, in either direction. `spend_overflow` triggers when
@@ -172,8 +182,8 @@ an effect crossed a rule boundary. New pipes write explicit zero; legacy pipes
 read as zero without a data reset or monetary backfill.
 
 When a leaf gains its first child, its own capacity resets to zero and its
-children determine its total capacity. Normal allocation redistributes existing
-`fed` across the tree. The new parent keeps its own `spent` and
+children determine its total capacity. [Funding mode](#funding-mode) determines
+where existing `fed` can move. The new parent keeps its own `spent` and
 `pendingFedAdjustment` until [settlement](#d020-childless-root-settlement).
 
 Editing a legacy pay-by-transfer

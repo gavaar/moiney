@@ -27,6 +27,7 @@ describe("creation-time rules", () => {
       name: "Madrid",
       icon: "airplane",
       priority: 0,
+      fundingMode: "automatic",
       capacity: 10000,
       ruleConfig: { rule: "self_destruct", starting: deadline },
     });
@@ -189,7 +190,7 @@ describe("scheduled self-destruct", () => {
     });
     expect(await t.run((ctx) => ctx.db.get("pipes", payer))).toMatchObject({ fed: external ? 9200 : 10000 });
   });
-  it("blocks a competing manual deletion in the same accounting tree while automatic deletion is frozen", async () => {
+  it("blocks automatic funding and competing deletion across manual branches while a deletion is frozen", async () => {
     const { t, client, parentId } = await setup();
     await client.mutation(api.pipes.addPipe, {
       parentId,
@@ -203,6 +204,9 @@ describe("scheduled self-destruct", () => {
     vi.setSystemTime(deadline);
     const parent = await t.run((ctx) => ctx.db.get("pipes", parentId));
     await t.mutation(internal.pipes.processDueSelfDestructForUser, { userId: parent!.userId, now: deadline });
+    await expect(client.mutation(api.pipes.updatePipe, { pipeId: sibling, fundingMode: "automatic" }))
+      .rejects.toThrow("Pipe is being deleted");
+    expect(await t.run(ctx => ctx.db.get("pipes", sibling))).toMatchObject({ fundingMode: "manual", fed: 0 });
     await expect(client.mutation(api.pipes.startPipeDeletion, { pipeId: sibling, deleteTransactions: false }))
       .rejects.toThrow("Pipe is being deleted");
     await t.finishAllScheduledFunctions(vi.runAllTimers);

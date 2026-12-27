@@ -1,5 +1,5 @@
 import { monthlyCaptureWindow } from "../scheduling";
-import { computePipeTree, recalculatePipes } from "./pipes";
+import { computePipeTree, recalculatePipes, type FundingMode } from "./pipes";
 import type { SettlementBalance, SettlementEvent } from "../events";
 import { calculateContingencyCoverage } from "./contingencyCoverage";
 
@@ -37,6 +37,7 @@ type Balances = Pick<SettlementBalance, "fed" | "spent" | "pendingFedAdjustment"
 type LivePipe<Id extends string> = {
   _id: Id;
   parentId?: Id;
+  fundingMode?: FundingMode;
   capacity: number;
   priority: number;
   fed: number;

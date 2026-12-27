@@ -173,6 +173,68 @@ describe("computePipeTree", () => {
 });
 
 describe("recalculatePipes", () => {
+  it.each([
+    { capacity: 200, fed: 20 },
+    { capacity: 0, fed: 150 },
+    { capacity: -100, fed: 0 },
+    { capacity: -100, fed: -130 },
+  ])("excludes a manual branch with capacity $capacity and funding $fed from both directions", ({ capacity, fed }) => {
+    const pipes = [
+      { _id: "root", priority: 0, fed: 100 },
+      { _id: "group", parentId: "root", priority: 0, fundingMode: "automatic", capacity: 40 },
+      { _id: "manual", parentId: "group", priority: 0, fundingMode: "manual", capacity, fed },
+      { _id: "legacy", parentId: "root", priority: 1, capacity: 100 },
+    ] as const;
+    expect(recalculatePipes(pipes)).toEqual([
+      { _id: "root", fed: 0 },
+      { _id: "group", fed: 40 },
+      { _id: "manual", fed },
+      { _id: "legacy", fed: 60 },
+    ]);
+    expect(computePipeTree(pipes).get("root")).toMatchObject({ capacity: 140 + capacity, fed: 100 + fed });
+  });
+
+  it.each([
+    { fed: 130, first: 40, last: 60, retained: 30 },
+    { fed: 50, first: 40, last: 10, retained: 0 },
+    { fed: -30, first: 0, last: -30, retained: 0 },
+  ])("redistributes $fed cents by priority only inside the manual branch", ({ fed, first, last, retained }) => {
+    const pipes = [
+      { _id: "first", parentId: "group", priority: 1, capacity: 40, fundingMode: "automatic" },
+      { _id: "root", priority: 0, fed: -20 },
+      { _id: "group", parentId: "root", priority: 10, fundingMode: "manual", fed },
+      { _id: "last", parentId: "group", priority: 2, capacity: 60 },
+      { _id: "other", parentId: "root", priority: 0, capacity: 100 },
+      { _id: "nested", parentId: "group", priority: 0, fundingMode: "manual", capacity: 100, fed: 5 },
+    ] as const;
+    const result = recalculatePipes(pipes);
+    expect(result).toEqual([
+      { _id: "first", fed: first },
+      { _id: "root", fed: 0 },
+      { _id: "group", fed: retained },
+      { _id: "last", fed: last },
+      { _id: "other", fed: -20 },
+      { _id: "nested", fed: 5 },
+    ]);
+    expect(result.reduce((sum, pipe) => sum + pipe.fed, 0)).toBe(fed - 20 + 5);
+    const balances = new Map(result.map(pipe => [pipe._id, pipe.fed]));
+    expect(recalculatePipes(pipes.map(pipe => ({ ...pipe, fed: balances.get(pipe._id) })))).toEqual(result);
+  });
+
+  it("draws automatic credit locally without opening a manual loan or sending funds to the root", () => {
+    expect(recalculatePipes([
+      { _id: "root", priority: 0 },
+      { _id: "group", parentId: "root", priority: 1, fundingMode: "manual" },
+      { _id: "credit", parentId: "group", priority: 1, fundingMode: "automatic", capacity: -100 },
+      { _id: "loan", parentId: "group", priority: 1, fundingMode: "manual", capacity: -200 },
+    ])).toEqual([
+      { _id: "root", fed: 0 },
+      { _id: "group", fed: 100 },
+      { _id: "credit", fed: -100 },
+      { _id: "loan", fed: 0 },
+    ]);
+  });
+
   it("fills children first, then retains the parent's share of subtree capacity", () => {
     const result = recalculatePipes([
       { _id: "root", priority: 0, fed: 151 },
