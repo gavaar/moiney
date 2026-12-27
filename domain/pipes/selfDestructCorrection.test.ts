@@ -34,6 +34,17 @@ describe("legacy self-destruct correction", () => {
     expect(selfDestructCorrection({ ...covered, coverage: { ...covered.coverage, amountCents: 11 } }, -10)).toBeNull();
   });
 
+  it("verifies historical coverage using the capacity in effect at deletion", () => {
+    const donor = { capacity: 50, fed: 50, spent: 0, pendingFedAdjustment: 0 };
+    const covered = {
+      ...event,
+      before: { ...event.before, fed: 100, pendingFedAdjustment: 5 },
+      after: { ...event.after, fed: 25 },
+      coverage: { pipeId: "donor", name: "Reserve", icon: "wallet", amountCents: 20, before: donor, after: { ...donor, spent: 20 } },
+    };
+    expect(selfDestructCorrection(covered, 25)).toEqual({ fed: 75, spent: 80, pendingFedAdjustment: 5 });
+  });
+
   it.each([
     { cause: "manual" },
     { after: { ...event.after, fed: 20 } },

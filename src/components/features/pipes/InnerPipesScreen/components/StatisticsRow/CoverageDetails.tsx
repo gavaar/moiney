@@ -1,4 +1,5 @@
 import { Text, View } from "react-native";
+import { availableContingencyFunding, fundingShortfall } from "@domain/pipes";
 import { formatAmount } from "@/lib/format";
 import { colors } from "@/lib/styles";
 import { Icon, safeIconName, type IconName } from "@ui/Icon";
@@ -16,28 +17,28 @@ function AmountRow({ label, value, highlighted = false, icon }: { label: string;
 }
 
 type CoverageProps = {
-  source: { capacity: number; spent: number };
+  source: { fed: number; spent: number; pendingFedAdjustment: number };
   donor: { name: string; icon: string; fed: number; spent: number };
   amountCents: number;
 };
 
 export function CoverageDetails({ source, donor, amountCents }: CoverageProps) {
-  const demand = Math.max(0, source.spent - source.capacity);
-  const available = Math.max(0, donor.fed - donor.spent);
+  const demand = fundingShortfall(source);
+  const available = availableContingencyFunding(donor);
   const uncovered = demand - amountCents;
 
   return (
     <View className="gap-2" style={{ width: 320, maxWidth: "100%" }}>
       <Text className="text-warning text-sm">Estimate · Funding is not reserved</Text>
-      <AmountRow label="Above capacity" value={demand} />
+      <AmountRow label="Funding shortfall" value={demand} />
       <View className="gap-1">
         <AmountRow label={`${donor.name} funding`} value={available} icon={safeIconName(donor.icon)} />
         <Text className="text-muted text-xs">check donor pipe details for current breakdown</Text>
       </View>
       <AmountRow label="Possible coverage" value={amountCents} highlighted />
       <View className="gap-1">
-        <AmountRow label="Carried-forward debt" value={uncovered} />
-        <Text className="text-muted text-xs">Uncovered amount before any update.</Text>
+        <AmountRow label="Still uncovered" value={uncovered} />
+        <Text className="text-muted text-xs">The shortfall includes existing debt and accounts for payments and refunds made elsewhere.</Text>
       </View>
       <View className="border-t border-border" />
       <Text className="text-muted text-sm">Applied at settlement. Original expenses stay attributed to this pipe.</Text>
@@ -53,7 +54,7 @@ type CoverageProvidedProps = {
 };
 
 export function CoverageProvidedDetails({ donor, allocations, amountCents }: CoverageProvidedProps) {
-  const available = Math.max(0, donor.fed - donor.spent);
+  const available = availableContingencyFunding(donor);
 
   return (
     <View className="gap-2" style={{ width: 320, maxWidth: "100%" }}>
@@ -66,7 +67,7 @@ export function CoverageProvidedDetails({ donor, allocations, amountCents }: Cov
       </View>
       <AmountRow label="Possible coverage" value={amountCents} highlighted />
       <AmountRow label="Funding left if applied" value={available - amountCents} />
-      <Text className="text-muted text-sm">Applied at settlement. These pipes share one funding pool; original expenses stay attributed to them.</Text>
+      <Text className="text-muted text-sm">Applied at settlement. These pipes share the available funds. Original expenses stay attributed to them.</Text>
       <Text className="text-muted text-sm">Changing balances and settlement order, including scheduled sharing, can change these allocations.</Text>
     </View>
   );

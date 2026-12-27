@@ -123,13 +123,18 @@ deletion clears surviving references at finalization.
 
 For a source and eligible donor, in whole integer cents:
 
-- `demand = max(0, source.spent - source.capacity)`
+- `demand = max(0, source.spent - (source.fed + (source.pendingFedAdjustment ?? 0)))`
 - `available = max(0, donor.fed - donor.spent)`
 - `coverage = min(demand, available)`
 
-Negative capacity can represent historical debt, so coverage is not capped by
-current spending and can apply when spending is zero. Pending external payment
-adjustments do not increase donor availability.
+Demand is the shortfall in the source's [settlement balance](#d008-rule-execution-and-cap-update).
+It includes existing debt, even when spending is zero. An unused credit limit
+creates no claim. Payments and refunds made elsewhere offset the corresponding
+source spending. The donor can only provide current liquidity, excluding pending
+adjustments. Coverage never borrows on the donor's behalf.
+
+Both funding modes use this calculation. Subsequent automatic reconciliation
+can draw credit again on an automatic loan, even after coverage cleared its debt.
 
 Coverage subtracts from source `spent` and adds to donor `spent` before the
 source settles or passes its balances to its parent. Funding stays unchanged. Original

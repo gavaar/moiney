@@ -1,7 +1,6 @@
 import { monthlyCaptureWindow } from "../scheduling";
 import { computePipeTree, recalculatePipes, type FundingMode } from "./pipes";
 import type { SettlementBalance, SettlementEvent } from "../events";
-import { calculateContingencyCoverage } from "./contingencyCoverage";
 
 /** The old job already credited the post-coverage net. Undo only the consolidation. */
 export function selfDestructCorrection(event: SettlementEvent, credited: number) {
@@ -12,9 +11,11 @@ export function selfDestructCorrection(event: SettlementEvent, credited: number)
   if (![...Object.values(before), credited].every(Number.isSafeInteger)) return null;
 
   if (coverage) {
-    if (!Number.isSafeInteger(before.spent - before.capacity) ||
-        !Number.isSafeInteger(coverage.before.fed - coverage.before.spent) ||
-        coverage.amountCents !== calculateContingencyCoverage(before, coverage.before)) return null;
+    // These jobs predate funding-based coverage. Validate the original capacity-based claim.
+    const demand = before.spent - before.capacity;
+    const available = coverage.before.fed - coverage.before.spent;
+    if (![coverage.before.fed, coverage.before.spent, demand, available].every(Number.isSafeInteger) ||
+        coverage.amountCents !== Math.max(0, Math.min(demand, available))) return null;
   }
 
   const spent = before.spent - (coverage?.amountCents ?? 0);

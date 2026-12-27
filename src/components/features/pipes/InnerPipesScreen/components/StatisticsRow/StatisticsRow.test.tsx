@@ -341,9 +341,9 @@ describe("StatisticsRow", () => {
       expect(screen.getByText(new RegExp(title))).toBeDefined();
       expect(screen.queryByText("Next rule run")).toBeNull();
       expect(screen.queryByText("Funding adjustment")).toBeNull();
-      const direction = pendingFedAdjustment > 0 ? "increased" : "decreased";
+      const direction = pendingFedAdjustment > 0 ? "adds" : "subtracts";
       expect(screen.getByText((_, element) => element?.textContent ===
-        `This pipe’s funding will be ${direction} at next settlement by 250.00.`)).toBeDefined();
+        `The settlement calculation ${direction} 250.00 before checking for a funding shortfall.`)).toBeDefined();
       expect(screen.getByText(description)).toBeDefined();
     },
   );

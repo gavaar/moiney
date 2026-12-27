@@ -61,8 +61,10 @@ the existing stale-usage maintenance job.
 A completed legacy self-destruct can recover its separate amounts only in the
 open [monthly settlement period](accounting.md#d020-childless-root-settlement).
 Its deletion archive, settlement and any coverage must agree with the recorded
-net credit. The original parent must still have a child from that time and no
-subsequent settlement. The correction restores uncovered spending and pending
+net credit. Verify legacy coverage against the original demand of
+`max(0, spent - capacity)` and the donor's available funding at deletion.
+The original parent must still have a child from that time and no subsequent
+settlement. The correction restores uncovered spending and pending
 adjustments, offsets the existing credit in funding, and redistributes within
 that tree. The job records the correction atomically to prevent replay.
 History and captured reports remain unchanged.

@@ -32,7 +32,7 @@ async function setup() {
   return { t, auth: t.withIdentity({ subject: ids.userId }), ...ids };
 }
 
-it.each(["manual", "cron"] as const)("applies coverage once before a %s reset and records reciprocal source/donor snapshots", async cause => {
+it.each(["manual", "cron"] as const)("applies coverage once before a %s settlement and records reciprocal source/donor snapshots", async cause => {
   const { t, auth, root, source, donor } = await setup();
   if (cause === "cron") {
     await t.run(ctx => ctx.db.patch("pipes", source, {
@@ -77,7 +77,7 @@ it.each(["manual", "cron"] as const)("records aggregate coverage beyond the tran
     await ctx.db.patch("pipes", source, {
       capacity: -MAX_AMOUNT,
       spent: MAX_AMOUNT,
-      fed: 0,
+      fed: -MAX_AMOUNT,
       pendingFedAdjustment: 0,
       ...(cause === "cron" ? { rule: "cron", cronNextDate: Date.now() - 86400000, cronInterval: { interval: 1, unit: "days" } } : {})
     });
@@ -94,7 +94,7 @@ it.each(["manual", "cron"] as const)("records aggregate coverage beyond the tran
     type: "settlement",
     cause,
     after: { fed: 0, spent: 0 },
-    parentTransfer: { amountCents: MAX_AMOUNT },
+    before: { fed: -MAX_AMOUNT, spent: MAX_AMOUNT },
     coverage: { amountCents: 2 * MAX_AMOUNT, before: { spent: -MAX_AMOUNT }, after: { spent: MAX_AMOUNT } }
   });
   expect(mirror).toMatchObject({ type: "settlement_coverage", operationId: event.operationId, coverage: { amountCents: 2 * MAX_AMOUNT } });
@@ -136,7 +136,7 @@ it("conserves total settled funding and preserves the source's original expense 
 });
 
 it.each([
-  { capacity: -3000, spent: 0, donorFed: 5000, donorSpent: 1000, amount: 3000, settledFed: 0, finalSourceFed: -3000, finalDonorFed: 6000 },
+  { capacity: -3000, spent: 0, donorFed: 5000, donorSpent: 1000, amount: 0, settledFed: 0, finalSourceFed: -3000, finalDonorFed: 6000 },
   { capacity: 4000, spent: 4000, donorFed: 6000, donorSpent: 4000, amount: 0, settledFed: 500, finalSourceFed: 500, finalDonorFed: 6000 },
   { capacity: 4000, spent: 7000, donorFed: 2000, donorSpent: 4000, amount: 0, settledFed: 0, finalSourceFed: 0, finalDonorFed: -500 },
 ])("covers $amount cents for capacity=$capacity and spent=$spent", async row => {
@@ -153,6 +153,20 @@ it.each([
     spent: row.donorSpent + row.amount, fed: row.finalDonorFed,
   });
   expect(await auth.query(api.events.latest, { pipeId: donor })).toHaveLength(row.amount ? 1 : 0);
+});
+
+it.each(["manual", "automatic"] as const)("covers borrowed funds before %s funding resumes", async fundingMode => {
+  const { t, auth, source, donor } = await setup();
+  await t.run(ctx => ctx.db.patch("pipes", source, {
+    fundingMode, capacity: -3000, fed: -1500, spent: 0, pendingFedAdjustment: 0,
+  }));
+  await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
+  const [event] = await auth.query(api.events.latest, { pipeId: source });
+  expect(event).toMatchObject({
+    before: { fed: -1500, spent: 0 }, after: { fed: 0, spent: 0 }, coverage: { amountCents: 1500 },
+  });
+  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 5500 });
+  expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ fed: fundingMode === "automatic" ? -3000 : 0 });
 });
 
 it("covers overflow before computing the capacity update, without changing the backdated expense", async () => {
@@ -252,7 +266,7 @@ it("applies all net structural-edit deltas before coverage so a donor refund can
   const before = await total();
   await auth.mutation(api.financialOperations.edit, { operationId, title: "Refund", value: 2000, date: Date.now(), primaryPipeId: donor, target: { type: "expense" } });
   expect(await total()).toBe(before);
-  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 3500, fed: 6000 });
+  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 3000, fed: 6000 });
   expect((await auth.query(api.events.latest, { pipeId: source })).find(event => event.type === "settlement"))
-    .toMatchObject({ coverage: { amountCents: 1500, before: { spent: 2000 }, after: { spent: 3500 } } });
+    .toMatchObject({ coverage: { amountCents: 1000, before: { spent: 2000 }, after: { spent: 3000 } } });
 });

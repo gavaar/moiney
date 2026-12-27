@@ -1,4 +1,5 @@
 import { ScrollView, Text, View } from "react-native";
+import { fundingShortfall } from "@domain/pipes";
 import { Icon, safeIconName } from "@ui/Icon";
 import { ModalShell } from "@ui/Modal";
 import { colors } from "@/lib/styles";
@@ -32,11 +33,11 @@ export function SettlementDetailsModal({ event, onClose }: { event: SettlementEn
   const mirror = event.type === "settlement_coverage";
   const { coverageOnly, title } = settlementPresentation(event);
   const parentTransfer = mirror ? undefined : event.parentTransfer;
-  const leftoverOverspending = mirror ? 0 : Math.max(0, event.before.spent - event.before.capacity - (coverage?.amountCents ?? 0));
+  const remainingShortfall = mirror ? 0 : Math.max(0, fundingShortfall(event.before) - (coverage?.amountCents ?? 0));
   const pending = event.before.pendingFedAdjustment;
   const funding = mirror ? event.after.fed - event.after.spent : event.after.fed;
-  const scale = Math.max(1, Math.abs(event.before.capacity), Math.abs(event.before.spent),
-    Math.abs(pending), Math.abs(funding), Math.abs(event.after.capacity), leftoverOverspending, coverage?.amountCents ?? 0,
+  const scale = Math.max(1, Math.abs(event.before.capacity), Math.abs(event.before.fed), Math.abs(event.before.spent),
+    Math.abs(pending), Math.abs(funding), Math.abs(event.after.capacity), remainingShortfall, coverage?.amountCents ?? 0,
     Math.abs(parentTransfer?.amountCents ?? 0), coverageOnly ? Math.abs(event.after.spent) : 0);
   return <ModalShell visible onClose={onClose}>
     <ScrollView contentContainerClassName="gap-4">
@@ -54,6 +55,7 @@ export function SettlementDetailsModal({ event, onClose }: { event: SettlementEn
       <View className="gap-3">
         <Text className="text-muted text-xs">{coverageOnly ? "Before coverage" : "Before settlement"}</Text>
         <AmountBar label="Capacity" accessibilityLabel={`Capacity before ${coverageOnly ? "coverage" : "settlement"}`} amount={event.before.capacity} scale={scale} color={colors.secondary} />
+        <AmountBar label="Funding" accessibilityLabel={`Funding before ${coverageOnly ? "coverage" : "settlement"}`} amount={event.before.fed} scale={scale} color={colors.primaryMuted} />
         <AmountBar label="Spent" accessibilityLabel={`Spent before ${coverageOnly ? "coverage" : "settlement"}`} amount={event.before.spent} scale={scale} color={colors.errorMuted} />
       </View>
       {coverage ? <View accessible accessibilityLabel={coverageDescription(coverage)} className="flex-row items-center gap-3">
@@ -69,7 +71,7 @@ export function SettlementDetailsModal({ event, onClose }: { event: SettlementEn
         <Text className="text-errorMuted text-sm text-right min-w-14 shrink-0">{formatAmount(coverage.amountCents)}</Text>
       </View> : null}
       <View className="gap-3">
-        {!mirror && leftoverOverspending > 0 ? <AmountBar label="Leftover overspending" amount={leftoverOverspending} scale={scale} color={colors.errorMuted} /> : null}
+        {!mirror && remainingShortfall > 0 ? <AmountBar label="Remaining shortfall" amount={remainingShortfall} scale={scale} color={colors.errorMuted} /> : null}
         {!mirror && pending !== 0 ? <AmountBar label={pending > 0 ? "Paid from elsewhere" : "Refunded elsewhere"}
           amount={Math.abs(pending)} scale={scale} color={colors.muted} /> : null}
         <Text className="text-muted text-xs">{coverageOnly ? "After coverage" : "After settlement"}</Text>

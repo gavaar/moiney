@@ -103,12 +103,14 @@ counterpart belongs to the donor. Both share the operation ID, cause, and time.
 Each carries its own before/after balances and reciprocal `coverage` containing
 positive safe-integer cents, the other pipe's ID/presentation, and before/after balances.
 Coverage is an aggregate outcome, not subject to the individual transaction-value ceiling.
-Source `before` preserves original spending, before coverage. Donor `after`
-captures increased tracked spending without settling its rule or changing funding.
+Source `before` preserves original spending, before coverage. Details show the
+remaining funding shortfall using the recorded starting balances and the amount
+actually covered, even for historical events. Donor `after` captures increased
+tracked spending without settling its rule or changing funding.
 Complete operation validation rejects missing or inconsistent counterparts.
 
 [Self-destruct](accounting.md#d022-self-destruct-rules) records a paired
-coverage operation only when a donor covers spending. The source's `after`
+coverage operation only when a donor covers a shortfall. The source's `after`
 snapshot shows reduced spending with unchanged funding and pending adjustments.
 History presents this as coverage before deletion. Older snapshots that
 consolidated spending into funding retain their settlement presentation.

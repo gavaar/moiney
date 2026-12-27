@@ -19,7 +19,7 @@ it.each(["settlement", "settlement_coverage"] as const)("uses warning only for c
     .toEqual([colors.muted, colors.warning, colors.muted]);
 });
 
-it("shows original capacity/spending, coverage, uncovered overspending, and signed outcome amounts", () => {
+it("shows original capacity/spending, coverage, uncovered funding, and signed outcome amounts", () => {
   render(<SettlementDetailsModal event={{ ...event, coverage }} onClose={() => {}} />);
   expect(screen.getByText("Before settlement")).toBeTruthy();
   expect(screen.getByText("After settlement")).toBeTruthy();
@@ -27,11 +27,12 @@ it("shows original capacity/spending, coverage, uncovered overspending, and sign
   expect(screen.queryByText(/Configured rule/)).toBeNull();
   expect(screen.queryByLabelText(/Funding change for/)).toBeNull();
   expect(screen.getByLabelText("Capacity before settlement: 40.00")).toBeTruthy();
+  expect(screen.getByLabelText("Funding before settlement: 40.00")).toBeTruthy();
   expect(screen.getByLabelText("Spent before settlement: 70.00")).toBeTruthy();
   expect(screen.getByText("Covered by")).toBeTruthy();
   expect(screen.getByLabelText("20.00 covered by Safety net")).toBeTruthy();
   expect(screen.getByText("Safety net")).toBeTruthy();
-  expect(screen.getByLabelText("Leftover overspending: 10.00")).toBeTruthy();
+  expect(screen.getByLabelText("Remaining shortfall: 5.00")).toBeTruthy();
   expect(screen.getByLabelText("Paid from elsewhere: 5.00")).toBeTruthy();
   expect(screen.getByLabelText("Leftover funding: -5.00")).toBeTruthy();
   expect(screen.getByLabelText("New capacity: 30.00")).toBeTruthy();
@@ -56,25 +57,26 @@ it.each([
   expect(screen.getByLabelText(`Leftover funding: ${leftover}`)).toBeTruthy();
 });
 
-it("omits cleared overspending and distinguishes pending refunds from external payments", () => {
+it("omits a cleared shortfall and distinguishes pending refunds from external payments", () => {
   render(<SettlementDetailsModal event={{
     ...event,
-    before: { ...event.before, pendingFedAdjustment: -500 },
+    before: { ...event.before, fed: 4500, pendingFedAdjustment: -500 },
+    after: { ...event.after, fed: 0 },
     coverage: { ...coverage, amountCents: 3000, before: { ...coverage.before, spent: 3000 } }
   }} onClose={() => {}} />);
-  expect(screen.queryByLabelText(/Leftover overspending/)).toBeNull();
+  expect(screen.queryByLabelText(/Remaining shortfall/)).toBeNull();
   expect(screen.queryByLabelText(/Paid from elsewhere/)).toBeNull();
   expect(screen.getByLabelText("Refunded elsewhere: 5.00")).toBeTruthy();
 });
 
-it("shows historical negative-capacity debt even when spending is zero", () => {
+it("shows outstanding debt even when spending is zero", () => {
   render(<SettlementDetailsModal event={{
     ...event,
-    before: { capacity: -1500, fed: 0, spent: 0, pendingFedAdjustment: 0 },
-    after: { capacity: -1500, fed: 0, spent: 0, pendingFedAdjustment: 0 },
+    before: { capacity: -5000, fed: -1500, spent: 0, pendingFedAdjustment: 0 },
+    after: { capacity: -5000, fed: -1500, spent: 0, pendingFedAdjustment: 0 },
   }} onClose={() => {}} />);
-  expect(screen.getByLabelText("Capacity before settlement: -15.00")).toBeTruthy();
-  expect(screen.getByLabelText("Leftover overspending: 15.00")).toBeTruthy();
+  expect(screen.getByLabelText("Capacity before settlement: -50.00")).toBeTruthy();
+  expect(screen.getByLabelText("Remaining shortfall: 15.00")).toBeTruthy();
 });
 
 it("presents the donor mirror as coverage, not a second settlement of the donor", () => {
@@ -95,17 +97,20 @@ it("presents the donor mirror as coverage, not a second settlement of the donor"
   expect(screen.getByLabelText("Spent after coverage: 40.00")).toBeTruthy();
   expect(screen.getByLabelText("Available funding: 20.00")).toBeTruthy();
   expect(screen.getByLabelText("Capacity after coverage: 60.00")).toBeTruthy();
-  expect(screen.queryByLabelText(/Leftover overspending|New capacity|Funding change for/)).toBeNull();
+  expect(screen.queryByLabelText(/Remaining shortfall|New capacity|Funding change for/)).toBeNull();
 });
 
-it("renders a zero-balance settlement without inventing overspending or external payment", () => {
+it.each([
+  { capacity: 0, displayed: "0.00" },
+  { capacity: -1500, displayed: "-15.00" },
+])("shows no shortfall for a zero balance with capacity $capacity", ({ capacity, displayed }) => {
   render(<SettlementDetailsModal event={{
     ...event,
-    before: { capacity: 0, fed: 0, spent: 0, pendingFedAdjustment: 0 },
-    after: { capacity: 0, fed: 0, spent: 0, pendingFedAdjustment: 0 },
+    before: { capacity, fed: 0, spent: 0, pendingFedAdjustment: 0 },
+    after: { capacity, fed: 0, spent: 0, pendingFedAdjustment: 0 },
   }} onClose={() => {}} />);
   expect(screen.getByLabelText("Spent before settlement: 0.00")).toBeTruthy();
   expect(screen.getByLabelText("Leftover funding: 0.00")).toBeTruthy();
-  expect(screen.getByLabelText("New capacity: 0.00")).toBeTruthy();
-  expect(screen.queryByLabelText(/Leftover overspending|Paid from elsewhere|Refunded elsewhere/)).toBeNull();
+  expect(screen.getByLabelText(`New capacity: ${displayed}`)).toBeTruthy();
+  expect(screen.queryByLabelText(/Remaining shortfall|Paid from elsewhere|Refunded elsewhere/)).toBeNull();
 });

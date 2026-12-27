@@ -30,6 +30,11 @@ export type PipeRulePatch = {
   cronNextDate?: number;
 };
 
+export function settlementBalance({ fed, spent, pendingFedAdjustment = 0 }: Pick<PipeRuleState, "fed" | "spent" | "pendingFedAdjustment">): number {
+  const funded = assertSafeAmount(assertSafeAmount(fed) + assertSafeAmount(pendingFedAdjustment));
+  return assertSafeAmount(funded - assertSafeAmount(spent));
+}
+
 /** A child retains the part of its balance between zero and its signed capacity. */
 export function retainedSettlementFunding(balance: number, capacity: number): number {
   const lower = Math.min(0, capacity);
@@ -43,8 +48,7 @@ export function calculatePipeSettlement<TPipeId extends string>(
   opts: { now: number; occurrences?: number },
 ) {
   if (pipe.rule === "self_destruct") throw new Error("Self-destruct requires deletion instead of settlement");
-  const funded = assertSafeAmount(pipe.fed + (pipe.pendingFedAdjustment ?? 0));
-  const balance = assertSafeAmount(funded - pipe.spent);
+  const balance = settlementBalance(pipe);
   const { capUpdateValue, parentId } = pipe;
   let capacity = assertSafeAmount(pipe.capacity);
   if (capUpdateValue !== undefined) {

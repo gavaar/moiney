@@ -89,7 +89,10 @@ function calculateUserCronPlan(
   for (const { entries, claimsByDonor } of groups) {
     for (const [donorId, claims] of claimsByDonor) {
       const allocated = allocateContingencyCoverage(
-        claims.map(({ _id, capacity, spent, rule }) => ({ sourceId: _id, capacity, spent, rule })),
+        claims.map(({ _id: sourceId }) => {
+          const { fed, spent, pendingFedAdjustment, rule } = workingById.get(sourceId)!;
+          return { sourceId, fed, spent, pendingFedAdjustment, rule };
+        }),
         workingById.get(donorId)!,
       );
       for (const { sourceId, coverageCents } of allocated) {

@@ -1,4 +1,5 @@
 import { Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { settlementBalance } from "@domain/pipes";
 import { formatAmount } from "@/lib/format";
 import { colors } from "@/lib/styles";
 import { capacityComparison } from "../../capacity-comparison";
@@ -34,7 +35,7 @@ export function RemainingCapacityDetails({
   );
   const range = negativeExtent + positiveExtent || 1;
   const zero = (negativeExtent / range) * 100;
-  const funding = fed - spent + pendingFedAdjustment;
+  const funding = settlementBalance({ fed, spent, pendingFedAdjustment });
 
   function segmentStyle(start: number, value: number): ViewStyle {
     return {

@@ -7,6 +7,7 @@ export {
   ownPipeSpending,
   pipeFundingMode,
   recalculatePipes,
+  settlementBalance,
   shouldTriggerPipeRule,
   splitEvenly,
 } from "./pipes";
@@ -16,6 +17,8 @@ export type { ContingencyTopologyNode } from "./contingencyEligibility";
 export {
   allocateContingencyCoverage,
   applyAllocatedCoverage,
+  availableContingencyFunding,
   calculateContingencyCoverage,
+  fundingShortfall,
 } from "./contingencyCoverage";
 export type { ContingencyClaim } from "./contingencyCoverage";

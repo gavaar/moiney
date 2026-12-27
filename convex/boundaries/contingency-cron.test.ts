@@ -87,6 +87,23 @@ it.each([
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
 
+it("shares only the unfunded amounts after payments elsewhere and existing debt", async () => {
+  const { t, auth, sources, donor } = await setup([0, 0, 0], 500);
+  await t.run(async ctx => {
+    await ctx.db.patch("pipes", sources[0], { fed: 3000, pendingFedAdjustment: 900 });
+    await ctx.db.patch("pipes", sources[1], { fed: -600, spent: 0 });
+    await ctx.db.patch("pipes", sources[2], { fed: 0, pendingFedAdjustment: 4000 });
+  });
+  await t.mutation(internal.pipes.runDueCronRules, { now });
+  for (const [index, amount] of [100, 400, 0].entries()) {
+    const [event] = await auth.query(api.events.latest, { pipeId: sources[index] });
+    if (event.type !== "settlement") throw new Error("Expected settlement");
+    expect(event.coverage?.amountCents ?? 0).toBe(amount);
+  }
+  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 700 });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
 it("does not pool different priorities or occurrences, spending earlier groups' liquidity first", async () => {
   const { t, auth, sources } = await setup([1000, 1000, 1000], 1600);
   await t.run(async ctx => {
@@ -105,10 +122,10 @@ it("does not pool different priorities or occurrences, spending earlier groups' 
 
 it("covers historical debt on an overdue run once while preserving accumulated capacity updates", async () => {
   const { t, auth, donor, sources } = await setup([0], 3000);
-  await t.run(ctx => ctx.db.patch("pipes", sources[0], { capacity: -3000, spent: 0, fed: 0, cronNextDate: Date.UTC(2026, 7, 1, 5), capUpdateValue: 1000 }));
+  await t.run(ctx => ctx.db.patch("pipes", sources[0], { capacity: -3000, spent: 0, fed: -3000, cronNextDate: Date.UTC(2026, 7, 1, 5), capUpdateValue: 1000 }));
   await t.mutation(internal.pipes.runDueCronRules, { now });
   const [event] = await auth.query(api.events.latest, { pipeId: sources[0] });
-  expect(event).toMatchObject({ coverage: { amountCents: 3000 }, before: { capacity: -3000, spent: 0 }, after: { capacity: 3000, spent: 0, fed: 3000 } });
+  expect(event).toMatchObject({ coverage: { amountCents: 3000 }, before: { capacity: -3000, spent: 0, fed: -3000 }, after: { capacity: 3000, spent: 0, fed: 0 } });
   expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 3200 });
   const history = await auth.query(api.events.latest, {});
   await t.mutation(internal.pipes.runDueCronRules, { now });

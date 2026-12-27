@@ -93,6 +93,13 @@ describe("calculatePipeSettlement", () => {
     )).toThrow("safe integer");
   });
 
+  it("rejects fractional funding and adjustments even when they add up to whole cents", () => {
+    expect(() => calculatePipeSettlement(
+      { parentId: "parent", capacity: 100, fed: 1.5, pendingFedAdjustment: 0.5, spent: 0 },
+      { now: 0 },
+    )).toThrow("safe integer");
+  });
+
   it("rejects a capacity calculation that loses a cent before applying the credit", () => {
     expect(() => calculatePipeSettlement(
       { parentId: "parent", capacity: Number.MAX_SAFE_INTEGER, fed: 0, spent: -2, capUpdateValue: -2 },

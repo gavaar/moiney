@@ -131,7 +131,7 @@ Independe of current funds. Leave blank to set to zero.`,
       },
       {
         description: invalidContingency ? 'Selected contingency is no longer eligible. Choose another or clear it.'
-          : 'Select a pipe to cover this pipe\'s overspending. Useful when budgets need flexibility.',
+          : "Choose a pipe to cover funding shortfalls, including existing debt, up to its available funds.",
       },
     ),
   };

@@ -795,13 +795,14 @@ describe("Pipe detail coverage", () => {
   const root = { ...childPipe1, id: "root", name: "Main" };
   const sibling = { ...childPipe1, id: "sibling", parentId: root.id };
   const donor = { ...sibling, id: "donor", name: "Reserve", icon: "wallet-outline", fed: 6000, spent: 4000, capacity: 6000 };
-  const source = { ...sibling, id: "source", name: "Groceries", capacity: 4000, spent: 7000, fed: 0, contingencyPipeId: donor.id };
+  const source = { ...sibling, id: "source", name: "Groceries", capacity: 4000, spent: 7000, fed: 4000, contingencyPipeId: donor.id };
 
   type TestPipe = typeof childPipe1 & {
     parentId?: string;
     contingencyPipeId?: string;
     deletionJobId?: string;
     rule?: string;
+    pendingFedAdjustment?: number;
   };
 
   function renderCoverage(selectedPipe: TestPipe, ...others: TestPipe[]) {
@@ -824,25 +825,24 @@ describe("Pipe detail coverage", () => {
   }
 
   it.each([
-    { capacity: 4000, spent: 7000, donorFed: 6000, donorSpent: 4000, amount: "20.00", demand: "30.00", available: "20.00", uncovered: "10.00" },
-    { capacity: -3000, spent: 0, donorFed: 6000, donorSpent: 1000, amount: "30.00", demand: "30.00", available: "50.00", uncovered: "0.00" },
-    { capacity: 4000, spent: 1000, donorFed: 6000, donorSpent: 0, amount: "0.00", demand: "0.00", available: "60.00", uncovered: "0.00" },
-    { capacity: 4000, spent: 7000, donorFed: 1000, donorSpent: 6000, amount: "0.00", demand: "30.00", available: "0.00", uncovered: "30.00" },
-  ])("shows current coverage of $amount and explains settlement-time use", async ({ capacity, spent, donorFed, donorSpent, amount, demand, available, uncovered }) => {
-    renderCoverage({ ...source, capacity, spent }, { ...donor, fed: donorFed, spent: donorSpent });
+    { capacity: 9000, fed: 3500, pending: 500, spent: 7000, donorFed: 6000, donorSpent: 4000, amount: "20.00", demand: "30.00", available: "20.00", uncovered: "10.00" },
+    { capacity: -8000, fed: -3000, pending: 0, spent: 0, donorFed: 6000, donorSpent: 1000, amount: "30.00", demand: "30.00", available: "50.00", uncovered: "0.00" },
+    { capacity: 0, fed: 1000, pending: 0, spent: 1000, donorFed: 6000, donorSpent: 0, amount: "0.00", demand: "0.00", available: "60.00", uncovered: "0.00" },
+    { capacity: 4000, fed: 4000, pending: 0, spent: 7000, donorFed: 1000, donorSpent: 6000, amount: "0.00", demand: "30.00", available: "0.00", uncovered: "30.00" },
+  ])("shows current coverage of $amount and explains settlement-time use", async ({ capacity, fed, pending, spent, donorFed, donorSpent, amount, demand, available, uncovered }) => {
+    renderCoverage({ ...source, capacity, fed, pendingFedAdjustment: pending, spent }, { ...donor, fed: donorFed, spent: donorSpent });
     const pill = screen.getByRole("button", { name: `Possible coverage, ${amount}, estimated` });
     expect(pill.textContent).toBe(`${amount} ?`);
     expect(within(pill).getByTestId("icon").getAttribute("data-color")).toBe(colors.warningSoft);
     await userEvent.setup().click(pill);
-    expect(screen.getByLabelText(`Above capacity, ${demand}`)).toBeDefined();
+    expect(screen.getByLabelText(`Funding shortfall, ${demand}`)).toBeDefined();
     expect(screen.getByLabelText(`Reserve funding, ${available}`)).toBeDefined();
     expect(within(screen.getByLabelText(`Reserve funding, ${available}`)).getByTestId("icon").getAttribute("data-name")).toBe("wallet-outline");
     expect(screen.getByText("check donor pipe details for current breakdown")).toBeDefined();
     expect(screen.getByLabelText(`Possible coverage, ${amount}`)).toBeDefined();
-    expect(screen.getByLabelText(`Carried-forward debt, ${uncovered}`)).toBeDefined();
+    expect(screen.getByLabelText(`Still uncovered, ${uncovered}`)).toBeDefined();
     expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.queryByText("Still uncovered")).toBeNull();
-    expect(screen.getByText("Uncovered amount before any update.")).toBeDefined();
+    expect(screen.getByText(/payments and refunds made elsewhere/)).toBeDefined();
     expect(screen.getByText("Estimate · Funding is not reserved")).toBeDefined();
     expect(screen.getByText(/Applied at settlement/)).toBeDefined();
   });
@@ -864,7 +864,7 @@ describe("Pipe detail coverage", () => {
   ])("shows donor coverage of $amount without counting shared funding twice", async ({ fed, spent, sourceSpent, amount, allocation, available, left }) => {
     renderCoverage(
       { ...donor, fed, spent },
-      { ...source, spent: sourceSpent },
+      { ...source, fed: 3500, pendingFedAdjustment: 500, spent: sourceSpent },
       { ...source, id: "rent", name: "Rent", spent: sourceSpent },
       { ...source, id: "transport", name: "Transport", spent: 1000 },
       // An instant-settlement source's stale selection must not increase the estimate.
@@ -892,10 +892,10 @@ describe("Pipe detail coverage", () => {
   });
 
   it("updates donor coverage with source debt and hides it during tree freezes or after the last selection is cleared", () => {
-    const debt = { ...source, capacity: -3000, spent: 0 };
+    const debt = { ...source, capacity: -8000, fed: -3000, spent: 0 };
     const update = renderCoverage({ ...donor, spent: 0 }, debt, sibling);
     expect(screen.getByRole("button", { name: "Possible coverage provided, 30.00, estimated" })).toBeTruthy();
-    const moreDebt = { ...debt, capacity: -5000 };
+    const moreDebt = { ...debt, fed: -5000 };
     update(moreDebt, sibling);
     expect(screen.getByRole("button", { name: "Possible coverage provided, 50.00, estimated" })).toBeTruthy();
     update(moreDebt, { ...sibling, deletionJobId: "deletion" });

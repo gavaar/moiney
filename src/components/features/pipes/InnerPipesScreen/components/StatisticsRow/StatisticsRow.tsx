@@ -168,8 +168,8 @@ export function StatisticsRow({
                   : "Refunds were added and reduced this pipe’s spending, but actual funding was received somewhere else."}
               </Text>
               <Text className="text-text text-sm">
-                This pipe’s funding will be {pendingFedAdjustment > 0 ? "increased" : "decreased"} at next settlement by{" "}
-                <Text className="text-accent">{formatAmount(Math.abs(pendingFedAdjustment))}</Text>.
+                The settlement calculation {pendingFedAdjustment > 0 ? "adds" : "subtracts"}{" "}
+                <Text className="text-accent">{formatAmount(Math.abs(pendingFedAdjustment))}</Text> before checking for a funding shortfall.
               </Text>
             </View>
           ),
@@ -197,7 +197,7 @@ export function StatisticsRow({
         title: "Possible coverage",
         estimated: true,
         tone: "warning" as const,
-        description: <CoverageDetails source={{ capacity, spent }} {...coverage} />,
+        description: <CoverageDetails source={{ fed, spent, pendingFedAdjustment }} {...coverage} />,
         icon: "shield" as IconName,
         id: "coverage",
       }
