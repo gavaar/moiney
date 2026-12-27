@@ -1,9 +1,11 @@
 // @vitest-environment edge-runtime
 import { convexTest } from "convex-test";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../_generated/api";
 import schema from "../schema";
 import { modules } from "../test.setup";
+
+afterEach(() => vi.useRealTimers());
 
 async function setup() {
   const t = convexTest(schema, modules);
@@ -103,6 +105,7 @@ it("requires authentication and hides missing and foreign endpoints in either di
 it("rejects self allocations, cross-tree moves and invalid cents before any writes", async () => {
   const { auth, root, leaf } = await setup();
   const other = await auth.mutation(api.pipes.addFeed, { name: "Other", icon: "wallet" });
+  const history = await auth.query(api.events.latest, {});
   const before = await auth.query(api.pipes.getPipes, {});
   for (const [to, amountCents, code] of [
     [root, 1, "ALLOCATION_SAME_PIPE"],
@@ -115,6 +118,7 @@ it("rejects self allocations, cross-tree moves and invalid cents before any writ
       .rejects.toMatchObject({ data: { code } });
   }
   expect(await auth.query(api.pipes.getPipes, {})).toEqual(before);
+  expect(await auth.query(api.events.latest, {})).toEqual(history);
 });
 
 it("blocks the whole tree during deletion but allows allocations in other trees", async () => {
@@ -151,4 +155,92 @@ it("leaves both endpoints untouched when the new subtree balance would lose a ce
     .rejects.toThrow("safe integer");
   expect(await read(root)).toMatchObject({ fed: -100 });
   expect(await read(leaf)).toMatchObject({ fed: 0 });
+});
+
+it("records the requested allocation at execution time even when automatic funding returns it all", async () => {
+  vi.useFakeTimers();
+  const { t, auth, root, sibling, read } = await setup();
+  await auth.mutation(api.pipes.updatePipe, { pipeId: sibling, fundingMode: "automatic" });
+  const before = await Promise.all([read(root), read(sibling)]);
+  const now = Date.UTC(2030, 5, 15, 12);
+  vi.setSystemTime(now);
+  await auth.mutation(api.pipes.allocateFunding, { from: root, to: sibling, amountCents: 90, description: "  Summer trip  " });
+  expect(await Promise.all([read(root), read(sibling)])).toEqual(before);
+  await t.run(ctx => ctx.db.patch("pipes", sibling, { name: "Renamed" }));
+
+  const [outgoing] = await auth.query(api.events.latest, { pipeId: root });
+  const [incoming] = await auth.query(api.events.latest, { pipeId: sibling });
+  expect(outgoing).toMatchObject({
+    type: "allocation", name: "Savings", icon: "wallet", pipeId: root, targetPipeId: sibling,
+    targetName: "Meals", targetIcon: "wallet", occurredAt: now, description: "Summer trip", amountCents: -90,
+  });
+  expect(incoming).toMatchObject({
+    type: "allocation", name: "Meals", icon: "wallet", pipeId: sibling, targetPipeId: root,
+    targetName: "Savings", targetIcon: "wallet", occurredAt: now, description: "Summer trip", amountCents: 90,
+  });
+  expect(outgoing.operationId).toBe(outgoing.id);
+  expect(incoming.operationId).toBe(outgoing.id);
+  expect(incoming.id).not.toBe(outgoing.id);
+  for (const entry of [outgoing, incoming]) {
+    for (const field of ["userId", "title", "value", "editedAt"]) expect(entry).not.toHaveProperty(field);
+  }
+  for (const title of ["SUMMER", "Meals", "Savings"]) {
+    const page = await auth.query(api.events.list, { title, fromDate: now, toDate: now });
+    expect(page.events).toEqual([incoming, outgoing]);
+  }
+  const report = await auth.query(api.monthlySpendingStats.eventMonthPage, {
+    periodStart: Date.UTC(2030, 5, 1), paginationOpts: { numItems: 100, cursor: null },
+  });
+  expect(report.page[0].summary).toMatchObject({ grossSpendingCents: 0, spendingTransactionCount: 0, totalIncomeCents: 0 });
+  expect(report.page[0].pipeSpending).toEqual([]);
+});
+
+it("keeps allocations immutable and separate from transaction actions and corrections", async () => {
+  const { auth, root, leaf } = await setup();
+  await auth.mutation(api.pipes.allocateFunding, { from: root, to: leaf, amountCents: 50, description: "   " });
+  const before = await auth.query(api.events.latest, {});
+  const entries = before.filter(entry => entry.type === "allocation");
+  expect(entries).toHaveLength(2);
+  for (const entry of entries) {
+    expect(entry).not.toHaveProperty("description");
+    const operationId = entry.id;
+    expect(await auth.query(api.financialOperations.get, { operationId })).toBeNull();
+    const failure = { data: { code: "OPERATION_NOT_FOUND" } };
+    await expect(auth.mutation(api.financialOperations.edit, { operationId, title: "Test", value: 10, date: 1 })).rejects.toMatchObject(failure);
+    await expect(auth.mutation(api.financialOperations.remove, { operationId })).rejects.toMatchObject(failure);
+    await expect(auth.query(api.operationCorrections.list, { operationId, paginationOpts: { numItems: 20, cursor: null } }))
+      .rejects.toMatchObject(failure);
+  }
+  expect(await auth.query(api.events.latest, {})).toEqual(before);
+});
+
+it.each([false, true])("preserves both perspectives until an allocation is orphaned (discard: %s)", async deleteTransactions => {
+  vi.useFakeTimers();
+  const { t, auth, leaf, parent, sibling, read } = await setup();
+  await auth.mutation(api.pipes.allocateFunding, { from: leaf, to: sibling, amountCents: 70 });
+  const allocations = async () => (await auth.query(api.events.latest, {})).filter(entry => entry.type === "allocation");
+  const pair = await allocations();
+  expect(pair).toHaveLength(2);
+  for (const pipeId of [sibling, leaf]) {
+    await auth.mutation(api.pipes.startPipeDeletion, { pipeId, deleteTransactions });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await allocations()).toEqual(pipeId === leaf && deleteTransactions ? [] : pair);
+    if (pipeId === sibling) {
+      expect(await auth.query(api.events.latest, { pipeId })).toContainEqual(expect.objectContaining({ type: "pipe_deletion" }));
+    }
+  }
+  expect(await read(parent)).toMatchObject({ fed: -70 });
+});
+
+it("discards the pair when both endpoints are in the same deleted subtree", async () => {
+  vi.useFakeTimers();
+  const { t, auth, parent, leaf, root, read } = await setup();
+  await auth.mutation(api.pipes.allocateFunding, { from: parent, to: leaf, amountCents: 70 });
+  await auth.mutation(api.pipes.startPipeDeletion, { pipeId: parent, deleteTransactions: true });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  for (const pipeId of [parent, leaf]) {
+    expect(await read(pipeId)).toBeNull();
+    expect(await auth.query(api.events.latest, { pipeId })).toEqual([]);
+  }
+  expect(await read(root)).toMatchObject({ fed: 200 });
 });

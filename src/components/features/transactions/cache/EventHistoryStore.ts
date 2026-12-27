@@ -1,5 +1,5 @@
 import { isKnownHistoryEventType, recognizedHistoryEntries, type HistoryEntry } from "../history/events/event-types";
-import { isValidSettlementParentTransfer } from "@domain/events";
+import { isValidAllocationPerspective, isValidSettlementParentTransfer } from "@domain/events";
 import { validateTransactionAmount } from "@domain/money/money";
 
 export type EventHistorySnapshot = { entries: HistoryEntry[]; complete: boolean; hasMore: boolean; updatedAt: number; generation: number };
@@ -122,10 +122,20 @@ function isSettlementCoverage(value: unknown) {
     typeof value.pipeId === "string" && value.pipeId.length > 0 && typeof value.name === "string" && typeof value.icon === "string" &&
     isSettlementBalance(value.before) && isSettlementBalance(value.after);
 }
+function isCachedAllocation(entry: Record<string, unknown>) {
+  const { id, operationId, pipeId, targetPipeId, amountCents, name, icon, targetName, targetIcon, description } = entry;
+  if (typeof id !== "string" || typeof operationId !== "string" || typeof pipeId !== "string" ||
+      typeof targetPipeId !== "string" || typeof amountCents !== "number" ||
+      typeof name !== "string" || typeof icon !== "string" || typeof targetName !== "string" || typeof targetIcon !== "string" ||
+      (description !== undefined && typeof description !== "string")) return false;
+
+  return isValidAllocationPerspective({ id, operationId, pipeId, targetPipeId, amountCents });
+}
 function isCachedEntry(value: unknown): value is { entry: HistoryEntry; refreshedAt: number } {
   if (!isRecord(value) || !finite(value.refreshedAt) || !isRecord(value.entry)) return false;
   const entry = value.entry;
   if (![entry.id, entry.operationId, entry.pipeId].every(id => typeof id === "string" && id.length > 0) || !finite(entry.createdAt) || !finite(entry.occurredAt)) return false;
+  if (entry.type === "allocation") return isCachedAllocation(entry);
   if (entry.type === "settlement" || entry.type === "settlement_coverage") {
     return typeof entry.name === "string" && typeof entry.icon === "string" &&
       ["manual", "spend_overflow", "cron", "self_destruct"].includes(String(entry.cause)) &&

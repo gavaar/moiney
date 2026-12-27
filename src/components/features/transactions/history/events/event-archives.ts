@@ -11,7 +11,7 @@ export type MonthlyEventArchive = {
   month: string;
   event: Extract<EventHistoryRow, { kind: 'lifecycle' }>['event'];
   entries: HistoryEntry[];
-  // Only months with loaded financial operations or settlements have children to reveal.
+  // Lifecycle snapshots alone have no children to reveal.
   expansion?: { rows: EventHistoryRow[]; summary: EventArchiveSummary };
   latestDate: number;
   createdAt: number;
@@ -20,7 +20,7 @@ export type MonthlyEventArchive = {
 function summarizeRows(rows: EventHistoryRow[]): EventArchiveSummary {
   const summary: EventArchiveSummary = { count: 0, spent: 0, oldestDate: null, latestDate: null };
   for (const row of rows) {
-    if (row.kind === 'settlement') {
+    if (row.kind === 'settlement' || row.kind === 'allocation') {
       summary.count++;
       summary.oldestDate = Math.min(summary.oldestDate ?? row.event.occurredAt, row.event.occurredAt);
       summary.latestDate = Math.max(summary.latestDate ?? row.event.occurredAt, row.event.occurredAt);

@@ -4,6 +4,7 @@ import { recognizedHistoryEntries, type HistoryEntry } from "./event-types";
 export type { HistoryEntry } from "./event-types";
 type FinancialEntry = Extract<HistoryEntry, { title: string }>;
 type LifecycleEntry = Extract<HistoryEntry, { type: "pipe_creation" | "pipe_deletion" }>;
+export type AllocationEntry = Extract<HistoryEntry, { type: "allocation" }>;
 export type SettlementEntry = Extract<HistoryEntry, { type: "settlement" | "settlement_coverage" }>;
 
 /** Each stored perspective is self-contained, including on a mirror-only page. */
@@ -48,6 +49,7 @@ export type FinancialOperation = Operation;
 export type EventHistoryRow =
   | { kind: "operation"; id: Id<"events">; operation: FinancialOperation }
   | { kind: "lifecycle"; id: Id<"events">; event: LifecycleEntry }
+  | { kind: "allocation"; id: Id<"events">; event: AllocationEntry }
   | { kind: "settlement"; id: Id<"events">; event: SettlementEntry }
   | {
     kind: "group";
@@ -120,6 +122,7 @@ export function groupHistoryEvents(
   const scope = visiblePipeIds === undefined ? undefined : new Set(visiblePipeIds);
   const uniqueEntries = new Map(collapseSettlementPerspectives(recognizedHistoryEntries(entries), visiblePipeIds).map(entry => [entry.id, entry]));
   const operations = new Map<Id<"events">, FinancialEntry[]>();
+  const allocations = new Map<Id<"events">, AllocationEntry>();
   const rows: EventHistoryRow[] = [];
   for (const entry of uniqueEntries.values()) {
     if (entry.type === "pipe_creation" || entry.type === "pipe_deletion") {
@@ -130,10 +133,17 @@ export function groupHistoryEvents(
       if (!scope || scope.has(entry.pipeId)) rows.push({ kind: "settlement", id: entry.operationId, event: entry });
       continue;
     }
+    if (entry.type === "allocation") {
+      if (scope && !scope.has(entry.pipeId) && !scope.has(entry.targetPipeId)) continue;
+      if (entry.id === entry.operationId || !allocations.has(entry.operationId)) allocations.set(entry.operationId, entry);
+      continue;
+    }
     const members = operations.get(entry.operationId);
     if (members) members.push(entry);
     else operations.set(entry.operationId, [entry]);
   }
+
+  for (const [id, event] of allocations) rows.push({ kind: "allocation", id, event });
 
   const groups = new Map<string, FinancialOperation[]>();
   for (const members of operations.values()) {

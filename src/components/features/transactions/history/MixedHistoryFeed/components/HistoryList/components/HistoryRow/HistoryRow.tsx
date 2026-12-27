@@ -8,6 +8,7 @@ import { StackedTransactionItem } from "@features/transactions/components/Stacke
 import { EventTransactionItem } from "./components/EventTransactionItem/EventTransactionItem";
 import type { SettlementEntry } from "@features/transactions/history/events/event-groups";
 import type { HistoryRowItem } from "../../history-rows";
+import { AllocationHistoryRow } from "./components/AllocationHistoryRow/AllocationHistoryRow";
 import { PipeHistoryRow } from "./components/PipeHistoryRow/PipeHistoryRow";
 import { SettlementHistoryRow } from "./components/SettlementHistoryRow/SettlementHistoryRow";
 
@@ -35,6 +36,7 @@ export const HistoryRow = memo(function HistoryRow({ item, expanded, pipesById, 
     />;
   }
   const row = item.row;
+  if (row.kind === "allocation") return <AllocationHistoryRow event={row.event} />;
   if (row.kind === "settlement") {
     const pipe = pipesById?.[row.event.pipeId];
     const event = pipe ? { ...row.event, name: pipe.name, icon: pipe.icon } : row.event;

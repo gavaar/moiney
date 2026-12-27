@@ -1,9 +1,24 @@
-import { validateTransactionAmount } from "../money/money";
+import { MAX_AMOUNT, validateTransactionAmount } from "../money/money";
 import { retainedSettlementFunding } from "../pipes/pipes";
 import type {
-  FinancialEvent, HistoryEvent, HistoryOperation, PaymentTransactionEvent,
+  AllocationEvent, FinancialEvent, HistoryEvent, HistoryOperation, PaymentTransactionEvent,
   SettlementBalance, SettlementCoverage, SettlementCoverageEvent, SettlementEvent, SettlementParentTransfer,
 } from "./types";
+
+export function isFinancialEvent<T extends { type: HistoryEvent["type"] }>(
+  event: T,
+): event is Extract<T, { type: FinancialEvent["type"] }> {
+  return event.type === "feed" || event.type === "transaction" ||
+    event.type === "third_party_transaction" || event.type === "transfer";
+}
+
+export function isValidAllocationPerspective({
+  id, operationId, pipeId, targetPipeId, amountCents,
+}: Pick<AllocationEvent, "id" | "operationId" | "pipeId" | "targetPipeId" | "amountCents">) {
+  return pipeId !== targetPipeId && targetPipeId.length > 0 &&
+    Number.isSafeInteger(amountCents) && Math.abs(amountCents) <= MAX_AMOUNT &&
+    (id === operationId ? amountCents < 0 : amountCents > 0);
+}
 
 function sameBalance(a: SettlementBalance, b: SettlementBalance): boolean {
   return (["capacity", "fed", "spent", "pendingFedAdjustment"] as const).every(field =>
@@ -106,7 +121,7 @@ export function historyOperationFromEvents<PipeId extends string, EventId extend
     throw new Error("Inconsistent operation identity");
   }
   for (const entry of events) {
-    if (entry.type !== "pipe_creation" && entry.type !== "pipe_deletion" && entry.type !== "settlement" && entry.type !== "settlement_coverage") {
+    if (isFinancialEvent(entry)) {
       validateTransactionAmount(entry.value, entry.type === "feed" ? "feed" : "transaction");
     }
   }
@@ -114,6 +129,16 @@ export function historyOperationFromEvents<PipeId extends string, EventId extend
     return resolveSettlementOperation(event, events);
   }
   const counterpart = events.find((entry) => entry.id !== event.id);
+  if (event.type === "allocation") {
+    if (counterpart?.type !== "allocation" || !isValidAllocationPerspective(event) ||
+        counterpart.amountCents !== -event.amountCents || counterpart.description !== event.description ||
+        counterpart.pipeId !== event.targetPipeId || counterpart.targetPipeId !== event.pipeId ||
+        counterpart.name !== event.targetName || counterpart.targetName !== event.name ||
+        counterpart.icon !== event.targetIcon || counterpart.targetIcon !== event.icon) {
+      throw new Error("Invalid allocation counterpart");
+    }
+    return { canonicalEvent: event, counterpart };
+  }
   if (event.type === "transfer") {
     if (counterpart?.type !== "transfer") {
       throw new Error("Operation requires a transfer counterpart");

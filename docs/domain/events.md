@@ -31,7 +31,7 @@ once under the [transaction deletion contract](transactions.md#d023-transaction-
 not independently for each event entry.
 
 Feeds, ordinary expenses/refunds, creations, deletions, and uncovered settlements have one entry.
-Transfers, externally paid expenses/refunds, and covered settlements have two. Creation and deletion
+Transfers, manual allocations, externally paid expenses/refunds, and covered settlements have two. Creation and deletion
 are separate operations; archived history relates them through pipe identity,
 not a shared operation ID.
 
@@ -54,6 +54,7 @@ readable; they are not complete operations suitable for accounting writes.
 | `transaction` with target | External payer/receiver's counterpart | Required | Neither |
 | `third_party_transaction` | Externally paid logical expense/refund | Required | Logical spending/refund |
 | `transfer` | One side of an internal transfer | Required | Neither |
+| `allocation` | One side of a manual funding allocation | Required | Neither |
 | `pipe_creation` | Non-accounting pipe creation | Forbidden | Neither |
 | `pipe_deletion` | Non-accounting pipe deletion | Forbidden | Neither |
 | `settlement` | Read-only settlement outcome | Forbidden | Neither |
@@ -70,6 +71,20 @@ values are signed history values, **not** independent accounting deltas. The
 existing [external settlement contract](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending)
 still governs financial effects. Income/spending classification uses each
 entry's own facts and never requires a mirror lookup.
+
+### Manual Allocations
+
+A [manual allocation](accounting.md#manual-allocation) records the requested
+amount at execution time, even when automatic reconciliation moves it all
+back. The source owns the canonical entry with negative `amountCents`. The
+destination records the opposite amount. Each entry snapshots both endpoints'
+names and icons so either perspective can show the original direction after
+renaming or deletion. Both carry the same optional description, trimmed with
+case preserved and omitted when blank.
+
+Allocations are read-only. Correct them by allocating again. They have no
+transaction title, edit history, repeat action or usage weight. History shows
+each request separately, including requests with identical descriptions.
 
 ### Settlement Outcomes
 
@@ -172,7 +187,7 @@ keeps the original occurrence date, while deletion uses the removal date.
 Lifecycle entries do not carry monetary values or transaction titles.
 Events own lifecycle identity, occurrence dates, and ancestry. Live-pipe refresh
 updates their presentation directly. Pipe-deletion jobs decide
-archive retention from financial events and capture final presentation before
+archive retention from financial events and allocations and capture final presentation before
 physical removal without separate lifecycle storage.
 The cursor-retirement gate is owned by
 [deletion](deletion.md#d002-pipe-deletion-and-transaction-history).
@@ -181,8 +196,8 @@ The cursor-retirement gate is owned by
 
 The client collapses loaded entries by exact `operationId` before applying the
 [same-title/UTC-month grouping rules](transactions.md#d009-transaction-identity-and-grouping).
-Counts represent loaded operations, not mirror entries; lifecycle and settlement
-operations remain separate from financial title groups. Grouped amounts follow
+Counts represent loaded operations. Lifecycle events, allocations and settlements
+remain separate from financial title groups. Grouped amounts follow
 that scoped presentation contract, not global reporting contributions.
 
 Clients recognize event types explicitly. Unknown types from newer backends are
@@ -229,8 +244,9 @@ account changes, pipe catalog changes, local mutations, or explicit refresh.
 
 `events:list` pages the same global or single-pipe indexed stream, with inclusive
 date bounds and a page size of 1–100 (default 30). Text matching is case-insensitive
-against financial titles or retained lifecycle names and occurs within the stored
-page, not by scanning until it fills. Empty matching pages can have a continuation
+against financial titles, retained lifecycle or settlement names, and either
+endpoint name or description for allocations. Matching stays within the stored
+page. Empty matching pages can have a continuation
 cursor; clients must use `isDone`, not the number of returned entries, to stop.
 
 Both queries return required event/operation IDs and `createdAt` for stable
@@ -263,11 +279,11 @@ operations can appear in multiple deleted-pipe archives and in ordinary history
 for surviving own-pipe perspectives. Those overlapping archive totals are not
 global totals.
 
-Archive counts include financial operations and settlements once per pipe,
-including feeds and transfers. Settlements can expand a settlement-only archive
-but add zero Spent. Spent is net logical expense spending, including payer-visible
-expenses/refunds with their logical sign; feeds, transfers, and lifecycle entries
-contribute zero. Summary date bounds describe matching financial operations and settlements.
+Archive counts and date bounds include matching financial operations, allocations
+and settlements once per pipe. Any of these can expand an archive. Spent is net
+logical expense spending, including payer-visible expenses/refunds with their
+logical sign. Feeds, transfers, allocations, settlements and lifecycle entries
+contribute zero.
 Title grouping remains inside each archive under the client grouping contract.
 
 Archives use only the entries already returned by the main history loader.

@@ -22,8 +22,9 @@ shipped transaction-only keys are removed per account during hydration; existing
 event snapshots keep their storage location.
 
 History filters apply to complete server history, not just the snapshot. They
-may combine an inclusive date range, case-insensitive title substring, and exact
-pipe involvement across all [D003 roles](transactions.md#d003-transaction-involvement).
+may combine an inclusive date range, [case-insensitive text search](events.md#retrieval)
+and exact pipe involvement across all [D003 roles](transactions.md#d003-transaction-involvement)
+and either allocation endpoint.
 Filtered pages use bounded server reads and Convex query caching but are not
 persisted snapshot scopes. Date selections update History immediately, pipe
 selections update when the picker closes, and title edits update after 1,000 ms
@@ -116,7 +117,7 @@ and capacities are not event fields and are not reconstructed from transactions.
 Deletion preserves the last pipe and parent presentation; deleted lifecycle rows
 and archive headers use muted borders and pipe icons regardless of expandability. An archive expands
 into its loaded members instead of navigating. When its month contains no loaded
-financial operations or settlements, it remains a non-expandable muted record dated by its
+financial operations, allocations or settlements, it remains a non-expandable muted record dated by its
 loaded lifecycle entry. Each operation appears once per involved pipe's archive
 and may appear in multiple archives; shared operations with surviving own-pipe
 perspectives also remain in ordinary history. Missing legacy lifecycle history

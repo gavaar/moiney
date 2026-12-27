@@ -16,8 +16,11 @@ controls orphaned transaction history:
 - An ordinary expense is orphaned when its `from` does not survive.
 - A pay-by-transfer expense is orphaned when neither `from` nor `paidFrom` survives.
 - A transfer is orphaned when neither `from` nor `to` survives.
-- Unchecked: preserve all financial operations and settlement events; retained lifecycle snapshots
-  supply deleted-role icons.
+- A [manual allocation](events.md#manual-allocations) follows the transfer rule.
+  Keep both entries while either endpoint survives. Remove both when orphaned
+  and the checkbox is checked.
+- Leaving the checkbox unchecked preserves all financial operations, allocations
+  and settlement events. Retained lifecycle snapshots supply deleted-role icons.
 - Preserved transactions cannot be repeated while they involve a deleted pipe.
   They may be edited by replacing every invalid role under
   [D017](transactions.md#d017-transaction-structural-editing), or physically
@@ -27,8 +30,8 @@ controls orphaned transaction history:
 Retained [pipe creation events and archives](history-cache.md#d021-pipe-creation-and-archived-history)
 keep their ancestry and last presentation after physical pipe deletion. With the
 checkbox unchecked, the event is retained even without transactions. With it
-checked, retain an event only when involved transactions survive the deletion;
-otherwise remove it with the orphan history. Former ancestors provide archive
+checked, retain an event only when an involved transaction or allocation
+survives the deletion. Otherwise remove it with the orphan history. Former ancestors provide archive
 visibility, not surviving monetary roles for transaction retention.
 
 Settlement events retain their own presentation and accounting snapshots when

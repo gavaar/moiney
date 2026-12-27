@@ -46,6 +46,17 @@ function eventValidator<Identity extends PropertyValidators, Financial extends P
     v.object({ ...financial, type: v.literal("transaction"), targetPipeId: v.optional(v.id("pipes")) }),
     v.object({ ...financial, type: v.literal("third_party_transaction"), targetPipeId: v.id("pipes") }),
     v.object({ ...financial, type: v.literal("transfer"), targetPipeId: v.id("pipes") }),
+    v.object({
+      ...identityFields,
+      type: v.literal("allocation"),
+      name: v.string(),
+      icon: v.string(),
+      targetPipeId: v.id("pipes"),
+      targetName: v.string(),
+      targetIcon: v.string(),
+      amountCents: v.number(),
+      description: v.optional(v.string()),
+    }),
     v.object({ ...lifecycle, type: v.literal("pipe_creation") }),
     v.object({ ...lifecycle, type: v.literal("pipe_deletion") }),
     v.object({

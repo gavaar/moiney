@@ -17,6 +17,39 @@ function storage(): EventHistoryStorage & { values: Map<string, string> } {
 }
 
 describe("event History snapshots", () => {
+  it("hydrates a lone incoming allocation and rejects invalid direction or snapshots", async () => {
+    const disk = storage();
+    const store = new EventHistoryStore("alice", disk);
+    const incoming: HistoryEntry = {
+      id: "incoming" as Id<"events">,
+      operationId: "outgoing" as Id<"events">,
+      type: "allocation",
+      pipeId: "trip" as Id<"pipes">,
+      name: "Trip",
+      icon: "airplane",
+      amountCents: 1500,
+      targetPipeId: "home" as Id<"pipes">,
+      targetName: "Home",
+      targetIcon: "home",
+      createdAt: 10,
+      occurredAt: 10,
+      description: "Summer",
+    };
+    await store.mergeHead([incoming], false, 1);
+    const hydrated = new EventHistoryStore("alice", disk);
+    await hydrated.hydrate();
+    expect(hydrated.read().entries).toEqual([incoming]);
+    const valid = disk.values.get("event-history:alice")!;
+    for (const patch of [{ amountCents: -1500 }, { targetName: 1 }, { description: false }]) {
+      const corrupted = JSON.parse(valid);
+      Object.assign(corrupted.entries[0].entry, patch);
+      disk.values.set("event-history:alice", JSON.stringify(corrupted));
+      const malformed = new EventHistoryStore("alice", disk);
+      await malformed.hydrate();
+      expect(malformed.read().complete).toBe(false);
+    }
+  });
+
   it.each(["manual", "self_destruct"] as const)("hydrates %s coverage perspectives and rejects malformed coverage", async cause => {
     const disk = storage();
     const store = new EventHistoryStore("alice", disk);

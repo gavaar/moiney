@@ -1,3 +1,4 @@
+import { isFinancialEvent } from "../domain/events";
 import { v, type Infer } from "convex/values";
 import { query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -37,7 +38,7 @@ async function financialEventResults(ctx: QueryCtx, events: Doc<"events">[]): Pr
   const edits = new Map<Id<"events">, Promise<number | undefined>>();
   return await Promise.all(events.map(async event => {
     const result = eventResult(event);
-    if (event.type === "pipe_creation" || event.type === "pipe_deletion" || event.type === "settlement" || event.type === "settlement_coverage") return result;
+    if (!isFinancialEvent(event)) return result;
     let edit = edits.get(result.operationId);
     if (!edit) {
       edit = latestCorrectionEditedAt(ctx, event.userId, result.operationId);
@@ -82,8 +83,12 @@ export const list = query({
     const title = args.title?.trim().toLowerCase() ?? "";
     const entries = await financialEventResults(ctx, page.page);
     return {
-      events: title ? entries.filter(event =>
-        ("title" in event ? event.title : event.name).toLowerCase().includes(title)) : entries,
+      events: title ? entries.filter(event => {
+        if (event.type === "allocation") {
+          return [event.name, event.targetName, event.description].some(text => text?.toLowerCase().includes(title));
+        }
+        return ("title" in event ? event.title : event.name).toLowerCase().includes(title);
+      }) : entries,
       cursor: page.isDone ? null : page.continueCursor,
       isDone: page.isDone,
     };

@@ -11,6 +11,7 @@ import { ensureLivePipeCreationHistory } from "../pipeHistory";
 import { assertPipeNotDeleting } from "./delete";
 import { executePipeRule, reconcileAffectedPipeRoots } from "./pipes";
 import { assertContingencyTarget } from "./contingency";
+import { recordAllocationHistory } from "../events/allocation";
 import { loadAccountPipes } from "./snapshot";
 
 async function checkPipeLimit(
@@ -30,11 +31,15 @@ async function checkPipeLimit(
 export async function allocateFundingOperation(
   ctx: MutationCtx,
   userId: Id<"users">,
-  command: FundingAllocation<Id<"pipes">>,
+  command: FundingAllocation<Id<"pipes">> & { description?: string },
+  now: number,
 ): Promise<null> {
   const pipes = await loadAccountPipes(ctx, userId);
   const plan = planFundingAllocation(pipes, command);
   if ("error" in plan) throw new ConvexError({ code: plan.error });
+  const source = pipes.find(pipe => pipe._id === command.from)!;
+  const destination = pipes.find(pipe => pipe._id === command.to)!;
+  await recordAllocationHistory(ctx, source, destination, command.amountCents, now, command.description);
   await Promise.all(plan.changes.map(({ _id, fed }) => ctx.db.patch("pipes", _id, { fed })));
   return null;
 }

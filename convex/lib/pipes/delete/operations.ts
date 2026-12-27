@@ -5,7 +5,7 @@ import { accountingTree, loadAccountPipes } from "../snapshot";
 import { recalculatePipes } from "../../../../domain/pipes";
 import type { DeletionPhase, DeletionStartResult } from "./contracts";
 import { ensureLivePipeCreationHistory } from "../../pipeHistory";
-import { processEventDeletionPage, hasRetainedFinancialHistory } from "./eventTraversal";
+import { processEventDeletionPage, hasRetainedArchiveActivity } from "./eventTraversal";
 import { discardPipeLifecycleHistory, ensurePipeDeletionHistory } from "../../events/lifecycle";
 
 export type ScheduleDeletion = (
@@ -121,7 +121,7 @@ export async function processPipeDeletionOperation(
 
     // Finish each member's archive while all ancestors still exist.
     // Do not backfill events only to discard them immediately.
-    const retained = !job.deleteTransactions || await hasRetainedFinancialHistory(ctx, job.userId, pipeId);
+    const retained = !job.deleteTransactions || await hasRetainedArchiveActivity(ctx, job.userId, pipeId);
     if (retained) {
       const pipe = await ctx.db.get("pipes", pipeId);
       if (!pipe) throw new Error("Pipe deletion state is invalid");

@@ -1,3 +1,4 @@
+import { isFinancialEvent } from "../domain/events";
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { query } from "./_generated/server";
@@ -11,8 +12,7 @@ export const list = query({
   handler: async (ctx, args) => {
     const userId = await requireAuth(ctx);
     const operation = await readHistoryOperation(ctx, userId, args.operationId);
-    if (!operation || operation.canonicalEvent.id !== args.operationId ||
-      operation.canonicalEvent.type === "pipe_creation" || operation.canonicalEvent.type === "pipe_deletion" || operation.canonicalEvent.type === "settlement") {
+    if (!operation || operation.canonicalEvent.id !== args.operationId || !isFinancialEvent(operation.canonicalEvent)) {
       throw new ConvexError({ code: "OPERATION_NOT_FOUND" });
     }
     const numItems = args.paginationOpts.numItems;
