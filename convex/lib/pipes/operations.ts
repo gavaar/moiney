@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import { assertAmountLimit } from "../../../domain/money";
-import { pipeFundingMode, type FundingMode } from "../../../domain/pipes";
+import { pipeFundingMode, planFundingAllocation, type FundingAllocation, type FundingMode } from "../../../domain/pipes";
 import { childAdditionImpact } from "../../../domain/pipes/contingencyEligibility";
 import { monthlyParentRule, type RuleConfiguration } from "../../../domain/pipes/rules";
 import { rulePatch } from "./ruleConfig";
@@ -11,6 +11,7 @@ import { ensureLivePipeCreationHistory } from "../pipeHistory";
 import { assertPipeNotDeleting } from "./delete";
 import { executePipeRule, reconcileAffectedPipeRoots } from "./pipes";
 import { assertContingencyTarget } from "./contingency";
+import { loadAccountPipes } from "./snapshot";
 
 async function checkPipeLimit(
   ctx: MutationCtx,
@@ -24,6 +25,18 @@ async function checkPipeLimit(
     throw new ConvexError({ code: "PIPE_LIMIT_REACHED" });
   }
   return pipes;
+}
+
+export async function allocateFundingOperation(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  command: FundingAllocation<Id<"pipes">>,
+): Promise<null> {
+  const pipes = await loadAccountPipes(ctx, userId);
+  const plan = planFundingAllocation(pipes, command);
+  if ("error" in plan) throw new ConvexError({ code: plan.error });
+  await Promise.all(plan.changes.map(({ _id, fed }) => ctx.db.patch("pipes", _id, { fed })));
+  return null;
 }
 
 export type AddFeedCommand = {

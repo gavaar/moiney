@@ -17,6 +17,7 @@ import { startNextSelfDestruct, type RuleRun } from "./lib/pipes/selfDestruct";
 import {
   addFeedOperation,
   addPipeOperation,
+  allocateFundingOperation,
   type CronContinuation,
   executePipeRuleNowOperation,
   projectPipeCatalog,
@@ -84,6 +85,15 @@ export const processPipeDeletion = internalMutation({
       (ctx, jobId) => schedulePipeDeletion(ctx, jobId, args.rulesNow),
       (ctx, userId) => ctx.scheduler.runAfter(0, internal.pipes.processDueSelfDestructForUser, { userId, now: args.rulesNow }),
     );
+  },
+});
+
+export const allocateFunding = mutation({
+  args: { from: v.id("pipes"), to: v.id("pipes"), amountCents: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const userId = await requireAuth(ctx);
+    return await allocateFundingOperation(ctx, userId, args);
   },
 });
 

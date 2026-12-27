@@ -199,6 +199,7 @@ export async function createTransactionOperation(
     if (command.requireBoiler && destPipe.sourceType !== "boiler") {
       throw new ConvexError({ code: "BOILER_NOT_FOUND" });
     }
+    if (destPipe.parentId) throw new ConvexError({ code: "FEED_DESTINATION_NOT_ROOT" });
 
     const { to } = transactionAccountingEffects({ to: command.to }, value);
     const fed =

@@ -88,8 +88,8 @@ The freeze blocks writes involving the selected subtree. The following
 operations remain allowed in unrelated trees, with the stated scope:
 
 - Presentation-only name, icon, and description updates do not reconcile accounting.
-- Feed and ordinary expense creation and value edits reconcile only their one
-  affected tree.
+- Feeds, ordinary expense creation and value edits, and [manual allocations](accounting.md#manual-allocation)
+  reconcile only their affected tree.
 - Transfer and pay-by-transfer creation and value edits reconcile only their
   two affected trees.
 - Child creation, rule updates, enabling automatic funding, and capacity or

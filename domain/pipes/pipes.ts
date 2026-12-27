@@ -207,6 +207,23 @@ export function buildChildrenMap<
   return map;
 }
 
+/** Resolve the full structural tree across funding modes, rejecting missing or cyclic ancestry. */
+export function findAccountingTree<Pipe extends { _id: string; parentId?: string }>(
+  pipes: readonly Pipe[], memberId: Pipe["_id"],
+): Pipe[] | undefined {
+  const byId = new Map(pipes.map(pipe => [pipe._id, pipe]));
+  let root = byId.get(memberId);
+  while (root?.parentId) {
+    byId.delete(root._id);
+    root = byId.get(root.parentId);
+  }
+  if (!root) return undefined;
+  const children = buildChildrenMap(pipes);
+  const tree = [root];
+  for (const pipe of tree) tree.push(...(children.get(pipe._id) ?? []));
+  return tree;
+}
+
 type PipeTotals = {
   capacity: number;
   spent: number;

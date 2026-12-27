@@ -4,6 +4,7 @@ export {
   calculatePipeAllocations,
   computePipeDerivedValues,
   computePipeTree,
+  findAccountingTree,
   ownPipeSpending,
   pipeFundingMode,
   recalculatePipes,
@@ -11,6 +12,7 @@ export {
   shouldTriggerPipeRule,
   splitEvenly,
 } from "./pipes";
+export { planFundingAllocation, type FundingAllocation } from "./allocation";
 export type { FundingMode, PipeRulePatch, PipeRuleState } from "./pipes";
 export { prepareContingencyEligibility } from "./contingencyEligibility";
 export type { ContingencyTopologyNode } from "./contingencyEligibility";

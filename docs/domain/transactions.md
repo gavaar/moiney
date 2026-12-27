@@ -97,6 +97,8 @@ as creation. Structural correction contracts are in [D017](#d017-transaction-str
 
 Status: Implemented
 
+External feeds can only target an owned root. Within one tree, use
+[manual allocation](accounting.md#manual-allocation) to move funding.
 A transfer starts at an owned leaf and ends at an owned root in another tree.
 The backend validates both owners, source leaf status, destination root status,
 and tree separation before accounting effects.

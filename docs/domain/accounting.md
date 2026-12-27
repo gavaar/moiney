@@ -48,6 +48,24 @@ Switching to manual preserves current funding. Switching to automatic
 immediately reconciles using the saved settings. Both modes keep the complete
 hierarchy for subtree totals, settlement, inheritance and deletion freezes.
 
+### Manual allocation
+
+An allocation moves a positive whole-cent amount between two distinct pipes
+in one owned tree. Either endpoint can be a root, parent or leaf, in either
+funding mode. The normal single-amount limit applies. To move funds in the
+opposite direction, exchange the source and destination.
+
+Subtract the amount from the source's own `fed` and add it to the destination's
+own `fed`. A pipe can go into debt or exceed its capacity. Apply both changes
+before [automatic reconciliation](#funding-mode), which can redistribute part
+or all of the amount. The tree's total funding and boiler principal stay
+unchanged. Allocation leaves spending, pending adjustments, capacity and
+settlement schedules untouched and never triggers a spending rule.
+
+A [deletion freeze](deletion.md#d002-pipe-deletion-and-transaction-history)
+anywhere in the tree blocks allocation. External feeds enter at roots.
+[Transfers](transactions.md#d013-transfer-pipe-eligibility) move funding between trees.
+
 ## D008: Rule Execution And Cap Update
 
 Status: Implemented
