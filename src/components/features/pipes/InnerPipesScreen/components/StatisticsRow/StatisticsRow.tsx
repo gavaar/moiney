@@ -207,7 +207,7 @@ export function StatisticsRow({
         {
           displayValue: String(daysLeft),
           title: "Days left",
-          description: `This pipe will ${rule === "self_destruct" ? "self-destroy" : "reset"} automatically in ${daysLeft} ${daysLeft === 1 ? "day" : "days"} (${new Date(cronNextDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}).`,
+          description: `This pipe will ${rule === "self_destruct" ? "self-destroy" : "settle"} automatically in ${daysLeft} ${daysLeft === 1 ? "day" : "days"} (${new Date(cronNextDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}).`,
           icon: "timer-outline" as IconName,
           id: "daysLeft",
         },

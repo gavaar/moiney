@@ -1,4 +1,5 @@
 import { validateTransactionAmount } from "../money/money";
+import { retainedSettlementFunding } from "../pipes/pipes";
 import type {
   FinancialEvent, HistoryEvent, HistoryOperation, PaymentTransactionEvent,
   SettlementBalance, SettlementCoverage, SettlementCoverageEvent, SettlementEvent, SettlementParentTransfer,
@@ -26,11 +27,15 @@ function sameParentTransfer(a?: SettlementParentTransfer, b?: SettlementParentTr
 function assertParentTransfer({ parentTransfer, pipeId, cause, before, after, coverage }: SettlementEvent) {
   if (parentTransfer === undefined) return;
   const coveredSpent = before.spent - (coverage?.amountCents ?? 0);
+  const funded = before.fed + before.pendingFedAdjustment;
+  const balance = funded - coveredSpent;
+  const retained = retainedSettlementFunding(balance, after.capacity);
   if (!isValidSettlementParentTransfer(parentTransfer) ||
-      cause === "self_destruct" || before.capacity < 0 ||
+      cause === "self_destruct" ||
       parentTransfer.pipeId === pipeId || parentTransfer.pipeId === coverage?.pipeId ||
-      parentTransfer.amountCents !== before.fed + before.pendingFedAdjustment - coveredSpent ||
-      after.fed !== 0 || after.spent !== 0 || after.pendingFedAdjustment !== 0 || after.capacity !== before.capacity) {
+      ![coveredSpent, funded, balance, after.capacity].every(Number.isSafeInteger) ||
+      parentTransfer.amountCents !== balance - retained ||
+      after.fed !== retained || after.spent !== 0 || after.pendingFedAdjustment !== 0) {
     throw new Error("Invalid settlement parent transfer");
   }
 }

@@ -89,10 +89,10 @@ it.each([
 });
 
 it.each([
-  { spent: 30, childTransfer: 80, parentTransfer: 40, balance: 30 },
-  { spent: 130, childTransfer: -20, parentTransfer: -60, balance: -70 },
-])("settles the deepest pipe first and passes $balance cents through all due levels exactly once", async ({
-  spent, childTransfer, parentTransfer, balance,
+  { spent: -70, retained: 100, childTransfer: 80, parentTransfer: 40, balance: 30 },
+  { spent: 130, retained: 0, childTransfer: -20, parentTransfer: -60, balance: -70 },
+])("settles the deepest pipe first and settles a root balance of $balance cents exactly once", async ({
+  spent, retained, childTransfer, parentTransfer, balance,
 }) => {
   const { t, auth, root, parent, leaf } = await setup();
   await t.run(async ctx => {
@@ -109,6 +109,7 @@ it.each([
   const settlements = (await auth.query(api.events.latest, {})).filter(e => e.type === "settlement");
   expect(settlements).toHaveLength(3);
   expect(settlements.find(e => e.pipeId === leaf)).toMatchObject({
+    after: { fed: retained },
     parentTransfer: { pipeId: parent, amountCents: childTransfer },
   });
   expect(settlements.find(e => e.pipeId === parent)).toMatchObject({
@@ -121,7 +122,7 @@ it.each([
   });
   const pipes = await t.run(ctx => ctx.db.query("pipes").collect());
   for (const pipe of pipes) expect(pipe).toMatchObject({ spent: 0, pendingFedAdjustment: 0, cronNextDate: next });
-  expect(pipes.reduce((total, pipe) => total + pipe.fed, 0)).toBe(balance);
+  expect(pipes.reduce((total, pipe) => total + pipe.fed, 0)).toBe(balance + retained);
   expect(pipes.find(pipe => pipe._id === root)?.contributedFed).toBe(500);
 });
 
@@ -158,10 +159,12 @@ it("waits for all due self-destructs in a tree, then settles once using the orig
   expect(history.filter(e => e.type === "pipe_deletion").reverse().map(e => e.pipeId)).toEqual([first, second]);
   expect(settlements.map(e => e.pipeId)).toEqual([leaf, parent, root]);
   expect(settlements.every(e => e.occurredAt === due)).toBe(true);
-  expect(settlements[0]).toMatchObject({ before: { fed: 70, spent: 10 }, parentTransfer: { amountCents: 60 } });
-  expect(settlements[1]).toMatchObject({ before: { fed: 60, spent: 25 }, parentTransfer: { amountCents: 35 } });
-  expect(settlements[2]).toMatchObject({ after: { fed: 30 } });
-  expect(await t.run(ctx => ctx.db.get("pipes", leaf))).toMatchObject({ fed: 30, spent: 0, cronNextDate: next });
+  expect(settlements[0]).toMatchObject({ before: { fed: 70, spent: 10 }, after: { fed: 60 } });
+  expect(settlements[0]).not.toHaveProperty("parentTransfer");
+  expect(settlements[1]).toMatchObject({ before: { fed: 0, spent: 25 }, parentTransfer: { amountCents: -25 } });
+  expect(settlements[2]).toMatchObject({ after: { fed: -30 } });
+  expect(await t.run(ctx => ctx.db.get("pipes", parent))).toMatchObject({ fed: -30 });
+  expect(await t.run(ctx => ctx.db.get("pipes", leaf))).toMatchObject({ fed: 60, spent: 0, cronNextDate: next });
   await t.mutation(internal.pipes.runDueCronRules, { now: due });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await auth.query(api.events.latest, {})).toEqual(history);

@@ -30,6 +30,13 @@ export type PipeRulePatch = {
   cronNextDate?: number;
 };
 
+/** A child retains the part of its balance between zero and its signed capacity. */
+export function retainedSettlementFunding(balance: number, capacity: number): number {
+  const lower = Math.min(0, capacity);
+  const upper = Math.max(0, capacity);
+  return Math.min(upper, Math.max(lower, balance));
+}
+
 /** Settle once after coverage. Only scheduled runs supply a due count to repeat the capacity credit. */
 export function calculatePipeSettlement<TPipeId extends string>(
   pipe: PipeRuleState<TPipeId>,
@@ -38,25 +45,22 @@ export function calculatePipeSettlement<TPipeId extends string>(
   if (pipe.rule === "self_destruct") throw new Error("Self-destruct requires deletion instead of settlement");
   const funded = assertSafeAmount(pipe.fed + (pipe.pendingFedAdjustment ?? 0));
   const balance = assertSafeAmount(funded - pipe.spent);
-  const { capUpdateValue } = pipe;
+  const { capUpdateValue, parentId } = pipe;
+  let capacity = assertSafeAmount(pipe.capacity);
+  if (capUpdateValue !== undefined) {
+    const credit = assertSafeAmount(capUpdateValue * (opts.occurrences ?? 1));
+    const remaining = assertSafeAmount(capacity - pipe.spent);
+    capacity = assertSafeAmount(remaining + credit);
+  }
 
-  const parentTransfer =
-    pipe.parentId !== undefined &&
-    pipe.rule !== "instant_settlement" &&
-    pipe.capacity >= 0 &&
-    capUpdateValue === undefined &&
-    balance !== 0
-      ? { parentId: pipe.parentId, fedDelta: balance }
-      : undefined;
-  const patch: PipeRulePatch = { fed: parentTransfer ? 0 : balance, spent: 0 };
+  const fed = parentId === undefined ? balance : retainedSettlementFunding(balance, capacity);
+  const fedDelta = balance - fed;
+  const parentTransfer = parentId !== undefined && fedDelta !== 0 ? { parentId, fedDelta } : undefined;
+  const patch: PipeRulePatch = { fed, spent: 0 };
+  if (capUpdateValue !== undefined) patch.capacity = capacity;
 
   if (pipe.pendingFedAdjustment !== undefined) {
     patch.pendingFedAdjustment = 0;
-  }
-
-  if (capUpdateValue !== undefined) {
-    const credit = capUpdateValue * (opts.occurrences ?? 1);
-    patch.capacity = assertSafeAmount(pipe.capacity - pipe.spent + credit);
   }
 
   if (pipe.rule === "cron" && pipe.cronInterval && pipe.cronNextDate != null) {

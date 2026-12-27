@@ -93,7 +93,8 @@ it.each(["manual", "cron"] as const)("records aggregate coverage beyond the tran
   expect(event).toMatchObject({
     type: "settlement",
     cause,
-    after: { fed: MAX_AMOUNT, spent: 0 },
+    after: { fed: 0, spent: 0 },
+    parentTransfer: { amountCents: MAX_AMOUNT },
     coverage: { amountCents: 2 * MAX_AMOUNT, before: { spent: -MAX_AMOUNT }, after: { spent: MAX_AMOUNT } }
   });
   expect(mirror).toMatchObject({ type: "settlement_coverage", operationId: event.operationId, coverage: { amountCents: 2 * MAX_AMOUNT } });
@@ -135,8 +136,8 @@ it("conserves total settled funding and preserves the source's original expense 
 });
 
 it.each([
-  { capacity: -3000, spent: 0, donorFed: 5000, donorSpent: 1000, amount: 3000, settledFed: 7500, finalSourceFed: -3000, finalDonorFed: 6000 },
-  { capacity: 4000, spent: 4000, donorFed: 6000, donorSpent: 4000, amount: 0, settledFed: 0, finalSourceFed: 500, finalDonorFed: 6000 },
+  { capacity: -3000, spent: 0, donorFed: 5000, donorSpent: 1000, amount: 3000, settledFed: 0, finalSourceFed: -3000, finalDonorFed: 6000 },
+  { capacity: 4000, spent: 4000, donorFed: 6000, donorSpent: 4000, amount: 0, settledFed: 500, finalSourceFed: 500, finalDonorFed: 6000 },
   { capacity: 4000, spent: 7000, donorFed: 2000, donorSpent: 4000, amount: 0, settledFed: 0, finalSourceFed: 0, finalDonorFed: -500 },
 ])("covers $amount cents for capacity=$capacity and spent=$spent", async row => {
   const { t, auth, source, donor } = await setup();
@@ -166,7 +167,8 @@ it("covers overflow before computing the capacity update, without changing the b
     cause: "spend_overflow",
     occurredAt: Date.now(),
     before: { spent: 7000 },
-    after: { capacity: 3000, fed: -500 },
+    after: { capacity: 3000, fed: 0 },
+    parentTransfer: { amountCents: -500 },
     coverage: { amountCents: 2000 }
   });
   expect(events.find(event => event.type === "transaction")).toMatchObject({ value: -7000, occurredAt: date });

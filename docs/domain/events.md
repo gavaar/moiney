@@ -87,9 +87,10 @@ Missing legacy pending adjustment is represented as zero in the snapshot without
 backfilling the pipe. Snapshots describe direct rule effects before subsequent
 tree redistribution, not a reconstruction of current balances.
 
-When a [reset](accounting.md#d008-rule-execution-and-cap-update) transfers a
-nonzero balance, `parentTransfer` captures the parent's ID, name, icon, and
-signed `amountCents` after coverage. Positive amounts increase parent funding
+When a [settlement](accounting.md#d008-rule-execution-and-cap-update) transfers
+a nonzero remainder, `parentTransfer` captures the parent's ID, name, icon, and
+signed `amountCents`. The amount equals the balance after coverage minus the
+funding retained at the updated capacity. Positive amounts increase parent funding
 and negative amounts decrease it. The source details show this change separately
 from remaining child funding. Both coverage perspectives retain the same transfer
 so a donor-only page can display the source outcome. The transfer creates no

@@ -56,7 +56,8 @@ export function buildPipeForm({ pipes, catalog, disabled, loading, draft, now, p
             id: "inner",
             title: "Inner pipes",
             itemIds: allChoices.filter(item => item.group === "inner").map(item => item.id),
-            info: "Pipes inside a feed's network. Each has an owner pipe, which may itself be an inner pipe. Create a feed before adding inner pipes.",
+            info: "Pipes inside a feed's network. Each has an owner pipe, which may itself be an inner pipe. Create a feed before adding inner pipes." +
+              "\n\nAt settlement, a pipe keeps the balance between zero and its updated capacity. The rest increases or decreases the owner’s funding.",
           },
         ],
       },

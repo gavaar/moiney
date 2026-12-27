@@ -27,16 +27,49 @@ describe("calculatePipeSettlement", () => {
   });
 
   it.each([
-    { kind: "root", config: { capacity: 0 } },
-    { kind: "loan", config: { capacity: -1, parentId: "parent" } },
-    { kind: "instant", config: { capacity: 100, parentId: "parent", rule: "instant_settlement" } },
-    { kind: "zero capacity update", config: { capacity: 100, parentId: "parent", capUpdateValue: 0 } },
-  ] as const)("keeps the signed balance local for $kind", ({ config }) => {
-    const { patch, parentTransfer } = calculatePipeSettlement({ ...config, fed: 90, spent: 110 }, { now: 0 });
-    expect(parentTransfer).toBeUndefined();
-    expect(patch).toStrictEqual({
-      fed: -20, spent: 0, ...("capUpdateValue" in config ? { capacity: -10 } : {}),
-    });
+    { capacity: 100, balance: -20, retained: 0 },
+    { capacity: 100, balance: 0, retained: 0 },
+    { capacity: 100, balance: 80, retained: 80 },
+    { capacity: 100, balance: 100, retained: 100 },
+    { capacity: 100, balance: 120, retained: 100 },
+    { capacity: -100, balance: -120, retained: -100 },
+    { capacity: -100, balance: -100, retained: -100 },
+    { capacity: -100, balance: -80, retained: -80 },
+    { capacity: -100, balance: 0, retained: 0 },
+    { capacity: -100, balance: 20, retained: 0 },
+  ])("retains $retained of $balance at capacity $capacity for every ordinary rule", ({ capacity, balance, retained }) => {
+    for (const rule of [undefined, "cron", "instant_settlement", "spend_overflow"] as const) {
+      const { patch, parentTransfer } = calculatePipeSettlement(
+        { parentId: "parent", capacity, fed: balance + 15, spent: 20, pendingFedAdjustment: 5, rule },
+        { now: 0 },
+      );
+      expect(patch).toStrictEqual({ fed: retained, spent: 0, pendingFedAdjustment: 0 });
+      expect(parentTransfer).toEqual(balance === retained ? undefined : { parentId: "parent", fedDelta: balance - retained });
+    }
+  });
+
+  it.each([
+    { capacity: 100, fed: 90, spent: 110, capUpdateValue: 0, occurrences: 1, updated: -10, retained: -10 },
+    { capacity: 200, fed: 300, spent: 50, capUpdateValue: 100, occurrences: 1, updated: 250, retained: 250 },
+    { capacity: 100, fed: 250, spent: 50, capUpdateValue: 40, occurrences: 3, updated: 170, retained: 170 },
+    { capacity: -100, fed: -150, spent: -30, capUpdateValue: -10, occurrences: 2, updated: -90, retained: -90 },
+  ])("uses updated capacity $updated to split funding after $occurrences credits", ({
+    capacity, fed, spent, capUpdateValue, occurrences, updated, retained,
+  }) => {
+    const { patch, parentTransfer } = calculatePipeSettlement(
+      { parentId: "parent", capacity, fed, spent, capUpdateValue, rule: "cron" }, { now: 0, occurrences },
+    );
+    expect(patch).toStrictEqual({ fed: retained, spent: 0, capacity: updated });
+    const fedDelta = fed - spent - retained;
+    expect(parentTransfer).toEqual(fedDelta === 0 ? undefined : { parentId: "parent", fedDelta });
+  });
+
+  it.each([-100, 0, 100])("keeps every signed balance on a root with capacity %s", capacity => {
+    for (const balance of [-150, 150]) {
+      expect(calculatePipeSettlement({ capacity, fed: balance + 10, spent: 10 }, { now: 0 })).toEqual({
+        patch: { fed: balance, spent: 0 }, parentTransfer: undefined,
+      });
+    }
   });
 
   it("rejects settling a self-destructing pipe before deletion can inherit its amounts", () => {
@@ -49,6 +82,20 @@ describe("calculatePipeSettlement", () => {
   it("rejects a balance outside the safe whole-cent range", () => {
     expect(() => calculatePipeSettlement(
       { parentId: "parent", capacity: 0, fed: Number.MAX_SAFE_INTEGER, spent: -1 },
+      { now: 0 },
+    )).toThrow("safe integer");
+  });
+
+  it("rejects a fractional capacity before it can split whole cents between pipes", () => {
+    expect(() => calculatePipeSettlement(
+      { parentId: "parent", capacity: 0.5, fed: 1, spent: 0, rule: "instant_settlement" },
+      { now: 0 },
+    )).toThrow("safe integer");
+  });
+
+  it("rejects a capacity calculation that loses a cent before applying the credit", () => {
+    expect(() => calculatePipeSettlement(
+      { parentId: "parent", capacity: Number.MAX_SAFE_INTEGER, fed: 0, spent: -2, capUpdateValue: -2 },
       { now: 0 },
     )).toThrow("safe integer");
   });

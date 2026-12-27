@@ -174,8 +174,9 @@ it("keeps equal sharing intact across a real 500-candidate query-page boundary",
 });
 
 it.each([
-  { capUpdateValue: 0, retained: 1600, coverage: 800 },
-  { capUpdateValue: undefined, retained: 0, coverage: 0 },
+  { capUpdateValue: 0, retained: 400, coverage: 200 },
+  { capUpdateValue: undefined, retained: 600, coverage: 300 },
+  { capUpdateValue: -400, retained: 0, coverage: 0 },
 ])("only uses the $retained cents retained by an earlier donor settlement for later coverage", async row => {
   const { t, auth, donor, sources } = await setup([1000, 1000], 600);
   await t.run(ctx => ctx.db.patch("pipes", donor, {
@@ -189,13 +190,14 @@ it.each([
   const donorEvents = await auth.query(api.events.latest, { pipeId: donor });
   expect(donorEvents.find(event => event.type === "settlement")).toMatchObject({
     before: { fed: 800, spent: 200, pendingFedAdjustment: 1000 },
-    after: { fed: row.retained, spent: 0, pendingFedAdjustment: 0 }
+    after: { fed: row.retained, spent: 0, pendingFedAdjustment: 0 },
+    parentTransfer: { amountCents: 1600 - row.retained },
   });
   for (const pipeId of sources) {
     const [event] = await auth.query(api.events.latest, { pipeId });
     if (event.type !== "settlement") throw new Error("Expected settlement");
     expect(event.coverage?.amountCents ?? 0).toBe(row.coverage);
-    if (row.coverage) expect(event.coverage).toMatchObject({ before: { fed: 1600 }, after: { fed: 1600 } });
+    if (row.coverage) expect(event.coverage).toMatchObject({ before: { fed: row.retained }, after: { fed: row.retained } });
   }
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 });

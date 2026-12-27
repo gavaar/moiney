@@ -46,8 +46,10 @@ The non-boiler remaining amount is `capacity - spent` using tracked balances.
 For negative capacity this is the signed gap against the repayment target.
 The popover compares capacity and spent on one signed scale, splitting spent
 into the pending external adjustment and `spent - pendingFedAdjustment`.
-It also shows the settlement balance before coverage or redistribution as
+It also shows the funding balance before settlement as
 `fed - spent + (pendingFedAdjustment ?? 0)`, using shortfall wording when negative.
+This figure precedes coverage, [transfers to the parent](accounting.md#d008-rule-execution-and-cap-update)
+and automatic redistribution.
 
 Average daily spending uses net logical spending from the shared live monthly
 report, not the settlement-tracked `spent` balance. It includes the selected pipe,

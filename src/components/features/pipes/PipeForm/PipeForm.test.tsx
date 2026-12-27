@@ -168,6 +168,7 @@ describe("unified pipe creation", () => {
     expect(screen.getByRole("button", { name: "Manual" }).getAttribute("aria-disabled")).toBe("true");
     choose("About Inner pipes");
     expect(screen.getByText(/Create a feed before adding inner pipes/)).toBeTruthy();
+    expect(screen.getByText(/keeps the balance between zero and its updated capacity/)).toBeTruthy();
   });
 
   it("preserves separate rule drafts when switching between types", () => {

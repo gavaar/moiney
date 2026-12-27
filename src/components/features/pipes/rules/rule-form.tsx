@@ -7,6 +7,13 @@ import { UNIT_OPTIONS } from "./config";
 import { formatCapCredit, getPacingOptions, shouldShowCapWarning, unitPlural } from "./helpers";
 import { ruleDraftValues, validateCap, validateInterval, validateDeletionDate, type RuleDraft } from "./rule-draft";
 
+function capacityDescription(capacity: number, update: number | undefined) {
+  if (update == null) return `Settlement keeps capacity at ${formatAmount(capacity)}.`;
+  if (update === 0) return "Settlement subtracts spending after coverage from capacity.";
+  const adjustment = update > 0 ? "plus" : "minus";
+  return `New capacity equals current capacity minus spending after coverage, ${adjustment} ${formatAmount(Math.abs(update))}.`;
+}
+
 /** Rule-specific fields only; the pipe type selector owns rule selection. */
 export function buildRuleRows(draft: RuleDraft, { capacity, disabled, now }: {
   capacity: number; disabled?: boolean; now: number;
@@ -41,8 +48,7 @@ Usually runs at 05:00 UTC.`,
         validator: validateCap,
       },
       {
-        description: settlementUpdate == null ? `After settlement: capacity stays at ${formatAmount(capacity)}.`
-          : `After settlement: capacity will become whatever funds are left ${settlementUpdate >= 0 ? 'plus ' + formatAmount(settlementUpdate) : 'minus ' + formatAmount(-settlementUpdate)}.`,
+        description: capacityDescription(capacity, settlementUpdate),
       },
     ),
     interval: input("interval", { type: "number", label: "Interval", min: 1, step: 1, validator: validateInterval }),

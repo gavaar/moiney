@@ -110,9 +110,8 @@ export function RemainingCapacityDetails({
         {" Spending before the last settlement is not included."}
       </Text>
       <Text className="text-text text-sm mt-2">
-        {funding < 0 ? "This pipe should have a funding shortfall of " : "This pipe should have "}
-        <Text className="text-primaryDark">{formatAmount(Math.abs(funding))}</Text>
-        {funding < 0 ? "." : " of funding left after settlement."}
+        {funding < 0 ? "Before settlement, the funding shortfall is " : "Before settlement, the funding balance is "}
+        <Text className="text-primaryDark">{formatAmount(Math.abs(funding))}</Text>.
       </Text>
     </View>
   );

@@ -69,22 +69,25 @@ Further children preserve the next occurrence, even if it is overdue.
 After [contingency coverage](#d023-settlement-time-contingency-coverage),
 settlement computes the pipe's own signed balance as
 `fed + (pendingFedAdjustment ?? 0) - spent`. Descendant totals are excluded.
-Settlement clears `spent` and any stored pending adjustment.
+Manual, scheduled, spending-limit and instant settlements follow the same steps.
 
-- A manual, scheduled, or spending-limit reset with nonnegative capacity adds
-  the balance to the immediate parent's `fed` and clears the child's `fed`.
-  Surpluses increase parent funding and deficits decrease it. Parent spending
-  stays unchanged.
-- Roots, instant settlements, and pipes with negative capacity keep the balance
-  as their own `fed`. [Self-destruct](#d022-self-destruct-rules) uses deletion
-  accounting instead of a reset.
-- An explicit `capUpdateValue`, including zero, keeps the balance on the pipe
-  and sets `capacity = capacity - spent + capUpdateValue`. Otherwise capacity
-  stays unchanged.
+1. If `capUpdateValue` is set, including zero, update capacity to
+   `capacity - spent + capUpdateValue * occurrences` using spending after coverage.
+   Otherwise leave capacity unchanged. Only a scheduled run can apply more than
+   one occurrence.
+2. A child keeps the portion of its balance between zero and the resulting
+   capacity, inclusive, as its own `fed`. A budget can retain funding, a loan
+   can retain debt and zero capacity retains nothing. A root keeps its full
+   balance.
+3. Add the signed remainder to the immediate parent's `fed` in either funding
+   mode. A surplus increases parent funding and a deficit reduces it. Parent
+   spending stays unchanged. Clear the settling pipe's `spent` and any stored
+   pending adjustment.
 
 [Automatic reconciliation](#funding-mode) follows settlement and can immediately
-fund an automatic child or sibling. Scheduled resets return balances before
-redistribution, so a donor can only cover later groups with funds it still holds.
+fund an automatic child or sibling. Scheduled settlements transfer remainders
+before redistribution, so a donor can only cover later groups with funds it still
+holds. [Self-destruct](#d022-self-destruct-rules) uses deletion accounting.
 
 `instant_settlement` triggers whenever transaction creation or a value edit
 changes logical `spent`, in either direction. `spend_overflow` triggers when
@@ -252,7 +255,7 @@ settlement. A non-root that loses its final child keeps its monthly schedule
 and can configure a different rule. Root editors expose presentation only.
 A root can still receive funding while it has children.
 
-Roots and intermediate pipes with children use a monthly `cron` reset without a
+Roots and intermediate pipes with children use a monthly `cron` settlement without a
 capacity update. The first occurrence is the next first of the month at 05:00 UTC.
 The [first-child transition](#d012-pay-by-transfer-liquidity-and-logical-spending)
 applies when a leaf becomes a parent. Parents cannot originate new expenses or

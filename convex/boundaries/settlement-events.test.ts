@@ -101,22 +101,23 @@ describe("Convex boundaries: settlement history", () => {
     else await auth.mutation(api.financialOperations.create, { from: pipeId, title: "coffee", value: -5000, date: now });
     const event = (await auth.query(api.events.latest, { pipeId })).find(entry => entry.type === "settlement");
     const pipe = await t.run(ctx => ctx.db.get("pipes", pipeId));
-    expect(event).toMatchObject({ cause, after: { fed: cause === "spend_overflow" ? -1000 : 1500 } });
-    expect(event).not.toHaveProperty("parentTransfer");
+    expect(event).toMatchObject({ cause, after: { fed: cause === "spend_overflow" ? 0 : 1500 } });
+    if (cause === "spend_overflow") expect(event?.parentTransfer?.amountCents).toBe(-1000);
+    else expect(event).not.toHaveProperty("parentTransfer");
     expect(pipe?.fed).toBe(cause === "spend_overflow" ? 1000 : 3500);
     if (cause === "cron") await t.finishAllScheduledFunctions(vi.runAllTimers);
   });
 
   it.each([
-    { cause: "manual", amountCents: 1500 },
-    { cause: "cron", amountCents: 1500 },
-    { cause: "spend_overflow", amountCents: -500 },
-  ])("retains the signed $cause transfer and parent identity even after redistribution and renaming", async ({ cause, amountCents }) => {
+    { cause: "manual", amountCents: 500, retained: 1000, finalFed: 1000 },
+    { cause: "cron", amountCents: 500, retained: 1000, finalFed: 1000 },
+    { cause: "spend_overflow", amountCents: -500, retained: 0, finalFed: -500 },
+  ])("retains the signed $cause transfer and parent identity even after redistribution and renaming", async ({ cause, amountCents, retained, finalFed }) => {
     const { t, auth, userId, pipeId, now } = await setup();
     const parentId = await t.run(async ctx => {
       const parentId = await ctx.db.insert("pipes", { userId, name: "Main", icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0 });
       await ctx.db.patch("pipes", pipeId, {
-        parentId, capUpdateValue: undefined,
+        parentId, capacity: 1000, capUpdateValue: undefined,
         ...(cause === "cron" ? { cronNextDate: Date.UTC(2026, 9, 1, 5) } : {}),
         ...(cause === "spend_overflow" ? { rule: "spend_overflow" } : {}),
       });
@@ -127,10 +128,10 @@ describe("Convex boundaries: settlement history", () => {
     else await auth.mutation(api.financialOperations.create, { from: pipeId, title: "Coffee", value: -2000, date: now });
     await t.run(ctx => ctx.db.patch("pipes", parentId, { name: "Renamed", icon: "star" }));
 
-    expect(await t.run(ctx => ctx.db.get("pipes", pipeId))).toMatchObject({ fed: amountCents });
+    expect(await t.run(ctx => ctx.db.get("pipes", pipeId))).toMatchObject({ fed: finalFed });
     const history = await auth.query(api.events.latest, { pipeId });
     expect(history.find(entry => entry.type === "settlement")).toMatchObject({
-      cause, after: { fed: 0, spent: 0 },
+      cause, after: { fed: retained, spent: 0 },
       parentTransfer: { pipeId: parentId, name: "Main", icon: "wallet", amountCents },
     });
     expect((await auth.query(api.events.list, { pipeId })).events).toEqual(history);

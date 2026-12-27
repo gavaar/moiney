@@ -81,9 +81,31 @@ it("requires both coverage perspectives to agree on the source's signed parent t
 });
 
 it.each([
+  { capacity: 100, fed: 150, retained: 100, transfer: 50 },
+  { capacity: -100, fed: -150, retained: -100, transfer: -50 },
+  { capacity: -100, fed: 20, retained: 0, transfer: 20 },
+])("validates the signed remainder against the updated capacity $capacity", ({ capacity, fed, retained, transfer }) => {
+  const settled = {
+    ...source,
+    coverage: undefined,
+    before: { ...before, fed, spent: 10, pendingFedAdjustment: 10 },
+    after: { ...after, capacity, fed: retained },
+    parentTransfer: { pipeId: "parent", name: "Main", icon: "wallet", amountCents: transfer },
+  };
+  expect(historyOperationFromEvents([settled]).canonicalEvent).toMatchObject({
+    after: settled.after, parentTransfer: settled.parentTransfer,
+  });
+  // Conserving cents alone is insufficient if the child retains the wrong share.
+  expect(() => historyOperationFromEvents([{
+    ...settled, after: { ...settled.after, fed: retained + 1 },
+    parentTransfer: { ...settled.parentTransfer, amountCents: transfer - 1 },
+  }])).toThrow("Invalid settlement parent transfer");
+});
+
+it.each([
   { cause: "self_destruct", capacity: 4000 },
   { cause: "cron", capacity: -1 },
-] as const)("rejects a parent transfer when $cause must retain the balance at capacity $capacity", ({ cause, capacity }) => {
+] as const)("rejects transferring the full balance for $cause with capacity $capacity", ({ cause, capacity }) => {
   const event = {
     ...source,
     cause,
@@ -95,7 +117,7 @@ it.each([
   expect(() => historyOperationFromEvents([event])).toThrow("Invalid settlement parent transfer");
 });
 
-it("rejects a reset transfer with invalid cents, a wrong balance or a self transfer", () => {
+it("rejects a settlement transfer with invalid cents, a wrong balance or a self transfer", () => {
   const parentTransfer = { pipeId: "parent", name: "Main", icon: "wallet", amountCents: -3000 };
   const settled = { ...source, after: { ...after, fed: 0 }, coverage: undefined, parentTransfer };
   expect(historyOperationFromEvents([settled]).canonicalEvent).toMatchObject({ parentTransfer });

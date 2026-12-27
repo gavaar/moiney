@@ -78,10 +78,10 @@ describe("pipe behavior editing", () => {
   });
   it("updates the behavior summary when the selected type changes", () => {
     open(pipe(), vi.fn(), true);
-    expect(screen.getByText("Accumulate spending; settle when you choose.")).toBeTruthy();
+    expect(screen.getByText("Track spending and settle when you choose.")).toBeTruthy();
     click("Pipe type"); click("Instant");
-    expect(screen.getByText("Settle spending immediately, to show exact holdings.")).toBeTruthy();
-    expect(screen.queryByText("Accumulate spending; settle when you choose.")).toBeNull();
+    expect(screen.getByText("Settle each expense or refund immediately.")).toBeTruthy();
+    expect(screen.queryByText("Track spending and settle when you choose.")).toBeNull();
   });
   it("initializes timed fields from the saved rule", () => {
     open(timed({ capUpdateValue: 10000, cronInterval: { interval: 2, unit: "years" } }));
@@ -98,7 +98,7 @@ describe("pipe behavior editing", () => {
     open(timed({ capacity: 10000, capUpdateValue: 120000, cronInterval: { interval: 1, unit: "years" }, cronNextDate: Date.UTC(2099, 0, 15, 12) }));
     click("Spread over"); click("Monthly");
     expect(screen.getByText("Saves as 100.00 every 1 month.")).toBeTruthy();
-    expect(screen.getByText("After settlement: capacity will become whatever funds are left plus 100.00.")).toBeTruthy();
+    expect(screen.getByText("New capacity equals current capacity minus spending after coverage, plus 100.00.")).toBeTruthy();
     await submit();
     expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ ruleConfig: expect.objectContaining({ capUpdateValue: 10000, interval: 1, unit: "months" }) }));
   });
@@ -121,17 +121,17 @@ describe("pipe behavior editing", () => {
   it("previews retained capacity for blank and an update for explicit zero", () => {
     open(pipe({ rule: "instant_settlement", capacity: 10000 }));
     expect(screen.getByPlaceholderText("Keep capacity unchanged")).toBeTruthy();
-    expect(screen.getByText("After settlement: capacity stays at 100.00.")).toBeTruthy();
+    expect(screen.getByText("Settlement keeps capacity at 100.00.")).toBeTruthy();
     cap("0");
-    expect(screen.queryByText("After settlement: capacity stays at 100.00.")).toBeNull();
-    expect(screen.getByText("After settlement: capacity will become whatever funds are left plus 0.00.")).toBeTruthy();
+    expect(screen.queryByText("Settlement keeps capacity at 100.00.")).toBeNull();
+    expect(screen.getByText("Settlement subtracts spending after coverage from capacity.")).toBeTruthy();
   });
   it.each([
     { capUpdateValue: 2500, adjustment: "plus 25.00" },
     { capUpdateValue: -2500, adjustment: "minus 25.00" },
   ])("previews the signed settlement update ($adjustment)", ({ capUpdateValue, adjustment }) => {
     open(pipe({ rule: "instant_settlement", capacity: 10000, capUpdateValue }));
-    expect(screen.getByText(`After settlement: capacity will become whatever funds are left ${adjustment}.`)).toBeTruthy();
+    expect(screen.getByText(`New capacity equals current capacity minus spending after coverage, ${adjustment}.`)).toBeTruthy();
   });
   it("saves an Instant capacity update", async () => {
     open(pipe({ rule: "instant_settlement", capacity: 10000 })); cap("50"); await submit();

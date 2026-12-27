@@ -58,12 +58,12 @@ describe("StatisticsRow", () => {
   });
 
   it.each([
-    { fed: 100000, spent: 40000, pendingFedAdjustment: 25000, sentence: "This pipe should have 850.00 of funding left after settlement." },
-    { fed: 100000, spent: 40000, pendingFedAdjustment: -25000, sentence: "This pipe should have 350.00 of funding left after settlement." },
-    { fed: 40000, spent: 40000, pendingFedAdjustment: 0, sentence: "This pipe should have 0.00 of funding left after settlement." },
-    { fed: 10000, spent: 40000, pendingFedAdjustment: 5000, sentence: "This pipe should have a funding shortfall of 250.00." },
-    { fed: 100000, spent: -40000, sentence: "This pipe should have 1,400.00 of funding left after settlement." },
-  ])("projects funding including pending adjustments: $sentence", async ({ sentence, ...props }) => {
+    { fed: 100000, spent: 40000, pendingFedAdjustment: 25000, sentence: "Before settlement, the funding balance is 850.00." },
+    { fed: 100000, spent: 40000, pendingFedAdjustment: -25000, sentence: "Before settlement, the funding balance is 350.00." },
+    { fed: 40000, spent: 40000, pendingFedAdjustment: 0, sentence: "Before settlement, the funding balance is 0.00." },
+    { fed: 10000, spent: 40000, pendingFedAdjustment: 5000, sentence: "Before settlement, the funding shortfall is 250.00." },
+    { fed: 100000, spent: -40000, sentence: "Before settlement, the funding balance is 1,400.00." },
+  ])("shows the pre-settlement balance including pending adjustments: $sentence", async ({ sentence, ...props }) => {
     renderStatistics(props);
     await userEvent.setup().click(screen.getByRole("button", { name: /Remaining capacity,/ }));
     expect(screen.getByText((_, element) => element?.textContent === sentence)).toBeDefined();
@@ -427,9 +427,9 @@ describe("StatisticsRow", () => {
   });
 
   it.each([
-    { rule: "cron", days: 7, event: "reset", date: "Jul 13, 2026" },
+    { rule: "cron", days: 7, event: "settle", date: "Jul 13, 2026" },
     { rule: "self_destruct", days: 7, event: "self-destroy", date: "Jul 13, 2026" },
-    { rule: "cron", days: 1, event: "reset", date: "Jul 7, 2026" },
+    { rule: "cron", days: 1, event: "settle", date: "Jul 7, 2026" },
     { rule: "self_destruct", days: 0, event: "self-destroy", date: "Jul 6, 2026" },
   ] as const)("explains the $rule event in $days days with its date", ({ rule, days, event, date }) => {
     const now = new Date(2026, 6, 6, 12).getTime();

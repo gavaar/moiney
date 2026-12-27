@@ -38,20 +38,22 @@ it("shows original capacity/spending, coverage, uncovered overspending, and sign
 });
 
 it.each([
-  { spent: 3000, amountCents: 1500, displayed: "+15.00", coverage: undefined },
-  { spent: 7000, amountCents: -500, displayed: "-5.00", coverage },
-])("shows the recorded $displayed change to parent funding separately from the child balance", ({ spent, amountCents, displayed, coverage: applied }) => {
+  { spent: 3000, amountCents: 500, displayed: "+5.00", retained: 1000, leftover: "10.00", coverage: undefined },
+  { spent: 7000, amountCents: -500, displayed: "-5.00", retained: 0, leftover: "0.00", coverage },
+])("shows the recorded $displayed change to parent funding separately from the child balance", ({
+  spent, amountCents, displayed, retained, leftover, coverage: applied,
+}) => {
   render(<SettlementDetailsModal event={{
     ...event,
     type: "settlement",
     before: { ...event.before, spent },
-    after: { ...event.after, capacity: 4000, fed: 0 },
+    after: { ...event.after, capacity: 1000, fed: retained },
     coverage: applied,
     parentTransfer: { pipeId: "parent" as Id<"pipes">, name: "Household", icon: "wallet", amountCents },
   }} onClose={() => {}} />);
   expect(screen.getByLabelText(`Funding change for Household: ${displayed}`)).toBeTruthy();
   expect(screen.getByText(displayed)).toBeTruthy();
-  expect(screen.getByLabelText("Leftover funding: 0.00")).toBeTruthy();
+  expect(screen.getByLabelText(`Leftover funding: ${leftover}`)).toBeTruthy();
 });
 
 it("omits cleared overspending and distinguishes pending refunds from external payments", () => {

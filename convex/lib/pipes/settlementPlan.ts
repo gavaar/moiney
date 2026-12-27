@@ -14,9 +14,8 @@ export type SettlementOutcome = {
 
 /**
  * Settle the covered balance but preserve original spending in history.
- * Supply the requested parent from the caller's current accounting state, or
- * no parent for a local settlement. Resolution validates the transfer before
- * releasing the writes and the history snapshot for pre-redistribution balances.
+ * Resolve against the caller's current parent to validate ownership even when
+ * a child keeps its entire balance. Capture the outcome before redistribution.
  */
 export function planSettlement(
   before: Doc<"pipes">,
@@ -26,13 +25,14 @@ export function planSettlement(
   const { patch, parentTransfer } = calculatePipeSettlement(contingency?.coveredSource ?? before, options);
   const outcome: SettlementOutcome = { before, after: { ...before, ...patch }, coverage: contingency?.coverage };
   return {
-    parentId: parentTransfer?.parentId,
+    parentId: before.parentId,
     resolve(parent: Doc<"pipes"> | null | undefined) {
-      if (!parentTransfer) return { patch, outcome, updatedParent: undefined };
-      if (!parent || parent._id !== parentTransfer.parentId || parent.userId !== before.userId || parent._id === before._id) {
+      if (before.parentId === undefined) return { patch, outcome, updatedParent: undefined };
+      if (!parent || parent._id !== before.parentId || parent.userId !== before.userId || parent._id === before._id) {
         throw new ConvexError({ code: "PIPE_NOT_FOUND" });
       }
       if (parent.deletionJobId) throw new Error("Pipe is being deleted");
+      if (!parentTransfer) return { patch, outcome, updatedParent: undefined };
       const { fedDelta } = parentTransfer;
       return {
         patch,
