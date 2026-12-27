@@ -53,7 +53,7 @@ after hydration reseeds the head and deduplicates overlapping entry IDs. A head
 refresh preserves a valid loaded tail; an invalidated snapshot or an exhausted
 server head replaces membership instead.
 
-Financial creation, editing, direct deletion, manual settlement, and completed pipe deletion
+Financial creation, editing, direct deletion, manual allocation, manual settlement and completed pipe deletion
 invalidate event snapshot membership through an explicit history-invalidation
 boundary, without reconciling transaction entities. Generation invalidation and
 mutation notifications are synchronous, before device persistence completes.

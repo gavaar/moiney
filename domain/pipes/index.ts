@@ -1,4 +1,5 @@
 export {
+  availableFunding,
   buildChildrenMap,
   calculatePipeSettlement,
   calculatePipeAllocations,
@@ -12,14 +13,13 @@ export {
   shouldTriggerPipeRule,
   splitEvenly,
 } from "./pipes";
-export { planFundingAllocation, type FundingAllocation } from "./allocation";
+export { planFundingAllocation, previewFundingAllocation, type FundingAllocation } from "./allocation";
 export type { FundingMode, PipeRulePatch, PipeRuleState } from "./pipes";
 export { prepareContingencyEligibility } from "./contingencyEligibility";
 export type { ContingencyTopologyNode } from "./contingencyEligibility";
 export {
   allocateContingencyCoverage,
   applyAllocatedCoverage,
-  availableContingencyFunding,
   calculateContingencyCoverage,
   fundingShortfall,
 } from "./contingencyCoverage";

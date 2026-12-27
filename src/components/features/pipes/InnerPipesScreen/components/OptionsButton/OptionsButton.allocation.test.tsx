@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { ConfirmModalProvider } from "@ui/ConfirmModal";
+import type { PipeModel } from "@features/pipes/data/pipes";
+import { OptionsButton } from "./OptionsButton";
+
+const id = (value: string) => value as PipeModel["id"];
+const root: PipeModel = { id: id("root"), name: "Main", icon: "wallet", capacity: 10000, priority: 1, fed: 15000, spent: 0 };
+const trip: PipeModel = {
+  ...root,
+  id: id("trip"),
+  parentId: root.id,
+  fundingMode: "manual",
+  name: "Trip",
+  fed: 8000,
+};
+const other = { ...root, name: "Other tree", id: id("other") };
+let allPipes: PipeModel[];
+const allocate = vi.fn();
+const invalidateHistory = vi.fn();
+vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => true }));
+vi.mock("@features/pipes/components/EditPipeModal", () => ({ EditPipeModal: () => null }));
+vi.mock("@features/pipes/context/PipeCatalogContext", () => ({ usePipeCatalog: () => ({ allPipes }) }));
+vi.mock("@features/pipes/context/PipeSelectionContext", () => ({ usePipeSelection: () => ({ selectedPipePath: [] }) }));
+vi.mock("@features/transactions/cache/EventHistoryCacheContext", () => ({ useEventHistoryCache: () => ({ invalidateHistory }) }));
+vi.mock("@features/pipes/InnerPipesScreen/components/DeletePipeConfirmation", () => ({ DeletePipeConfirmation: () => null }));
+vi.mock("@features/pipes/InnerPipesScreen/components/AddPipeModal", () => ({ AddPipeModal: () => null }));
+vi.mock("@convex/_generated/api", () => ({ api: { pipes: { allocateFunding: "allocate" } } }));
+vi.mock("convex/react", () => ({ useMutation: (name: string) => name === "allocate" ? allocate : undefined }));
+vi.mock("@ui/Icon", () => ({ Icon: () => null, safeIconName: (name: string) => name }));
+vi.mock("react-native", async importOriginal => {
+  const native = await importOriginal<typeof import("react-native")>();
+  return { ...native, Modal: (props: ComponentProps<typeof native.Modal>) => <native.Modal {...props} animationType="none" /> };
+});
+
+function button(name: string) { return screen.getByRole("button", { name }); }
+function click(name: string) { fireEvent.click(button(name)); }
+function fill(name: string, value: string) { fireEvent.change(screen.getByLabelText(name), { target: { value } }); }
+function menu(pipe: PipeModel) { return <ConfirmModalProvider><OptionsButton pipeId={pipe.id} /></ConfirmModalProvider>; }
+function open(pipe: PipeModel) {
+  const view = render(menu(pipe));
+  click("Pipe options");
+  click("Allocate funding");
+  return view;
+}
+
+beforeEach(() => {
+  allPipes = [root, trip, other];
+  allocate.mockReset().mockResolvedValue(null);
+  invalidateHistory.mockReset().mockResolvedValue(undefined);
+});
+
+it("opens from an inner pipe with its owner selected, previews own and total funding and refreshes History", async () => {
+  open(trip);
+  expect(button("From").textContent).toContain("Main");
+  expect(button("To").textContent).toContain("Trip");
+  expect(button("Allocate").getAttribute("aria-disabled")).toBe("true");
+  for (const invalid of ["0", "1.234", "1000000000.01"]) {
+    fill("Amount", invalid);
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(button("Allocate").getAttribute("aria-disabled")).toBe("true");
+  }
+  fill("Amount", "12,34");
+  expect(screen.getByText(/70.00 → 57.66.*150.00/)).toBeTruthy();
+  expect(screen.getByText(/80.00 → 92.34/)).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  fill("Description", "  Summer  ");
+  click("Allocate");
+  await waitFor(() => expect(screen.queryByLabelText("Amount")).toBeNull());
+  expect(allocate).toHaveBeenCalledWith({ from: root.id, to: trip.id, amountCents: 1234, description: "Summer" });
+  expect(invalidateHistory).toHaveBeenCalledOnce();
+});
+
+it("lets roots choose either endpoint in their own tree and reverse direction", async () => {
+  const leaf = { ...trip, id: id("leaf"), parentId: trip.id, name: "Flights", fed: 5000 };
+  allPipes.push(leaf);
+  open(root);
+  click("To");
+  expect(screen.queryByText("Other tree")).toBeNull();
+  click("Flights");
+  click("From");
+  click("Trip");
+  click("Swap pipes");
+  expect(button("From").textContent).toContain("Flights");
+  expect(button("To").textContent).toContain("Trip");
+  fill("Amount", "1");
+  click("Allocate");
+  await waitFor(() => expect(allocate).toHaveBeenCalledWith({ from: leaf.id, to: trip.id, amountCents: 100 }));
+});
+
+it("requires a single acknowledgement for all current warnings and resets it when the live outcome changes", async () => {
+  allPipes = [{ ...root, fed: 9000 }, { ...trip, fundingMode: "automatic" }];
+  const view = open(trip);
+  const check = () => screen.getByRole("checkbox", { name: "I understand" });
+  fill("Amount", "40");
+  expect(screen.getByText(/10.00 available/)).toBeTruthy();
+  expect(screen.getByText(/funding target/)).toBeTruthy();
+  expect(screen.getByText(/Automatic funding.*30.00/)).toBeTruthy();
+  expect(button("Allocate").getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(check());
+  fill("Description", "Travel");
+  expect(check().getAttribute("aria-checked")).toBe("true");
+  fill("Amount", "45");
+  expect(check().getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(check());
+  allPipes = [{ ...root, fed: 9500 }, allPipes[1]];
+  view.rerender(menu(trip));
+  expect(check().getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(check());
+  click("Allocate");
+  await waitFor(() => expect(invalidateHistory).toHaveBeenCalledOnce());
+  expect(allocate).toHaveBeenCalledOnce();
+});
+
+it("blocks a newly frozen tree and protects the draft on dismissal", async () => {
+  const view = open(trip);
+  fill("Amount", "10");
+  const frozen = { ...trip, id: id("frozen"), deletionJobId: "job" as PipeModel["deletionJobId"] };
+  allPipes.push(frozen);
+  view.rerender(menu(trip));
+  expect(screen.getByRole("alert").textContent).toMatch(/deletion/i);
+  expect(button("Allocate").getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(screen.getByTestId("modal-backdrop"));
+  click("Keep editing");
+  expect(screen.getByDisplayValue("10")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("modal-backdrop"));
+  click("Discard changes");
+  await waitFor(() => expect(screen.queryByLabelText("Amount")).toBeNull());
+  expect(allocate).not.toHaveBeenCalled();
+});
+
+it("keeps failed drafts editable and prevents dismissal or resubmission while saving", async () => {
+  const pending = Promise.withResolvers<null>();
+  allocate.mockReturnValueOnce(pending.promise);
+  open(trip);
+  fill("Amount", "10");
+  click("Allocate");
+  expect(button("Allocate").getAttribute("aria-busy")).toBe("true");
+  fireEvent.click(screen.getByTestId("modal-backdrop"));
+  expect(screen.getByLabelText("Amount")).toBeTruthy();
+  await act(async () => pending.reject(new Error("offline")));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(invalidateHistory).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("10")).toBeTruthy();
+  click("Allocate");
+  await waitFor(() => expect(invalidateHistory).toHaveBeenCalledOnce());
+});

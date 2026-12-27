@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { availableContingencyFunding, fundingShortfall } from "@domain/pipes";
+import { availableFunding, fundingShortfall } from "@domain/pipes";
 import { formatAmount } from "@/lib/format";
 import { colors } from "@/lib/styles";
 import { Icon, safeIconName, type IconName } from "@ui/Icon";
@@ -24,7 +24,7 @@ type CoverageProps = {
 
 export function CoverageDetails({ source, donor, amountCents }: CoverageProps) {
   const demand = fundingShortfall(source);
-  const available = availableContingencyFunding(donor);
+  const available = availableFunding(donor);
   const uncovered = demand - amountCents;
 
   return (
@@ -54,7 +54,7 @@ type CoverageProvidedProps = {
 };
 
 export function CoverageProvidedDetails({ donor, allocations, amountCents }: CoverageProvidedProps) {
-  const available = availableContingencyFunding(donor);
+  const available = availableFunding(donor);
 
   return (
     <View className="gap-2" style={{ width: 320, maxWidth: "100%" }}>

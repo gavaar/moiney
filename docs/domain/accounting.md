@@ -62,6 +62,14 @@ or all of the amount. The tree's total funding and boiler principal stay
 unchanged. Allocation leaves spending, pending adjustments, capacity and
 settlement schedules untouched and never triggers a spending rule.
 
+The [allocation form](../ui.md#manual-funding-allocation) checks the requested
+move against the source's available funding, `max(0, ownFed - ownSpent)`.
+Pending adjustments remain unavailable until settlement. Positive capacity is
+a funding target for the destination and negative capacity is a borrowing
+limit for the source. Zero sets neither warning threshold. These checks happen
+before redistribution, while the projected balances include its effects.
+The [history entry](events.md#manual-allocations) records the requested move.
+
 A [deletion freeze](deletion.md#d002-pipe-deletion-and-transaction-history)
 anywhere in the tree blocks allocation. External feeds enter at roots.
 [Transfers](transactions.md#d013-transfer-pipe-eligibility) move funding between trees.

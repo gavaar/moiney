@@ -1,5 +1,6 @@
 import { computePipeTree, recalculatePipes, type FundingMode } from "@domain/pipes";
 import { buildPipeRulePatch } from "@domain/pipes/rules";
+import { ownBalances } from "@features/pipes/data/ownBalances";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import { formatAmount } from "@/lib/format";
 import type { PipeCommand } from "./pipe-form-policy";
@@ -13,24 +14,9 @@ type FundingPipe = {
   fed: number;
 };
 
-/** Reconciliation needs own balances. Each direct child's catalog totals already include its descendants. */
-function ownBalances(catalog: readonly PipeModel[]) {
-  const pipes = new Map<string, FundingPipe>();
-  for (const { id, parentId, fundingMode, priority, capacity, fed } of catalog) {
-    pipes.set(id, { _id: id, parentId, fundingMode, priority, capacity, fed });
-  }
-  for (const child of catalog) {
-    const parent = child.parentId && pipes.get(child.parentId);
-    if (!parent) continue;
-    parent.capacity -= child.capacity;
-    parent.fed -= child.fed;
-  }
-  return pipes;
-}
-
 export function automaticFundingWarning(command: PipeCommand, catalog: readonly PipeModel[], now: number) {
   if (command.type === "addFeed" || command.args.fundingMode !== "automatic") return;
-  const pipes = ownBalances(catalog);
+  const pipes: Map<string, FundingPipe> = ownBalances(catalog);
   let target: FundingPipe;
   let before = 0;
   if (command.type === "addPipe") {

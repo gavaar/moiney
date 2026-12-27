@@ -216,6 +216,19 @@ New pipe drafts default to the selected type's icon until the user chooses a
 custom icon. Type changes preserve custom selections and existing pipes' saved
 icons; clearing the creation form restores automatic defaults.
 
+## Manual Funding Allocation
+
+Pipe options opens [Allocate funding](domain/accounting.md#manual-allocation)
+within the selected tree. A root starts as the source. An inner pipe starts as
+the destination with its owner as the source. Users can change either endpoint
+or swap them. Only the amount and two distinct pipes are required.
+
+The preview shows each endpoint's own funding and includes the subtree total
+when it differs. One acknowledgement covers all warnings about available
+funding, capacity and automatic redistribution. Changing the requested move
+or its projected consequences resets that acknowledgement. Editing the
+optional description leaves it intact.
+
 ## Organization And Naming
 
 Follow the global [folder-structure rules](engineering-principles.md#folder-structure)

@@ -4,6 +4,12 @@ import type { PipeRule } from "./rules";
 
 export type FundingMode = "manual" | "automatic";
 
+/** Pending adjustments only offset spending once the pipe settles. */
+export function availableFunding({ fed, spent }: { fed: number; spent: number }): number {
+  const available = assertSafeAmount(fed) - assertSafeAmount(spent);
+  return Math.max(0, assertSafeAmount(available));
+}
+
 /** Inner pipes created before funding modes always reconciled with their parent. */
 export function pipeFundingMode(pipe: { parentId?: string; fundingMode?: FundingMode }) {
   if (pipe.parentId === undefined) return undefined;

@@ -1,5 +1,5 @@
-import { assertAmountLimit, assertSafeAmount } from "../money";
-import { settlementBalance } from "./pipes";
+import { assertAmountLimit } from "../money";
+import { availableFunding, settlementBalance } from "./pipes";
 import type { PipeRule } from "./rules";
 
 type CoverageSource = { fed: number; spent: number; pendingFedAdjustment?: number; rule?: PipeRule };
@@ -15,13 +15,8 @@ function demand(source: CoverageSource): number {
   return source.rule === "instant_settlement" ? 0 : shortfall;
 }
 
-export function availableContingencyFunding(donor: CoverageDonor): number {
-  const available = assertSafeAmount(donor.fed) - assertSafeAmount(donor.spent);
-  return Math.max(0, assertSafeAmount(available));
-}
-
 export function calculateContingencyCoverage(source: CoverageSource, donor: CoverageDonor): number {
-  return Math.min(demand(source), availableContingencyFunding(donor));
+  return Math.min(demand(source), availableFunding(donor));
 }
 
 /** An allocated share can exceed the transaction limit. Both resulting spending balances must fit. */
@@ -42,7 +37,7 @@ export function allocateContingencyCoverage<PipeId extends string>(
   claims: readonly ContingencyClaim<PipeId>[], donor: CoverageDonor,
 ): { sourceId: PipeId; coverageCents: number }[] {
   if (new Set(claims.map(claim => claim.sourceId)).size !== claims.length) throw new Error("Duplicate contingency source");
-  let remaining = availableContingencyFunding(donor);
+  let remaining = availableFunding(donor);
   let active = claims.map(claim => ({ sourceId: claim.sourceId, demandCents: demand(claim) }))
     .filter(claim => claim.demandCents > 0)
     .sort((a, b) => a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0);

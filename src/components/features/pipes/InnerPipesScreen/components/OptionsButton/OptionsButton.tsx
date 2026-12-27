@@ -8,6 +8,7 @@ import { DeletePipeConfirmation } from "@features/pipes/InnerPipesScreen/compone
 import { EditPipeModal } from "@features/pipes/components/EditPipeModal";
 import { AddPipeModal } from "@features/pipes/InnerPipesScreen/components/AddPipeModal";
 import { usePipeSelection } from "@features/pipes/context/PipeSelectionContext";
+import { AllocationModal } from "./components/AllocationModal/AllocationModal";
 
 type OptionsButtonProps = {
   pipeId: Id<"pipes">;
@@ -17,6 +18,7 @@ type OptionsButtonProps = {
 export function OptionsButton({ pipeId, disabled = false }: OptionsButtonProps) {
   const { selectedPipePath, selectPipe } = usePipeSelection();
   const [showOptions, setShowOptions] = useState(false);
+  const [allocationId, setAllocationId] = useState<Id<"pipes"> | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -59,6 +61,19 @@ export function OptionsButton({ pipeId, disabled = false }: OptionsButtonProps) 
         <View className="h-2" />
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Allocate funding"
+          className="flex-row items-center gap-2 px-2 py-1"
+          onPress={() => {
+            setShowOptions(false);
+            setAllocationId(pipeId);
+          }}
+        >
+          <Icon name="swap-horizontal-outline" size={20} color={colors.secondary} />
+          <Text className="text-text text-sm">Allocate funding</Text>
+        </Pressable>
+        <View className="h-2" />
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Edit"
           className="flex-row items-center gap-2 px-2 py-1"
           onPress={() => {
@@ -84,6 +99,8 @@ export function OptionsButton({ pipeId, disabled = false }: OptionsButtonProps) 
           <Text className="text-text text-sm">Delete</Text>
         </Pressable>
       </Popover>
+
+      {allocationId && <AllocationModal pipeId={allocationId} onClose={() => setAllocationId(null)} />}
 
       <AddPipeModal
         parentId={pipeId}
