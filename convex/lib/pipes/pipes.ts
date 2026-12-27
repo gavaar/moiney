@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
-import { computePipeTree, recalculatePipes } from "../../../domain/pipes";
+import { computePipeTree, pipeFundingMode, recalculatePipes } from "../../../domain/pipes";
 import type { SettlementCause } from "../../../domain/events";
 import { recordSettlementHistory } from "../events/settlement";
 import { applyContingencyCoverage } from "./contingency";
@@ -13,6 +13,7 @@ export function projectPipeCatalog(pipes: readonly Doc<"pipes">[]): Doc<"pipes">
     return {
       ...pipe,
       ...balances,
+      fundingMode: pipeFundingMode(pipe),
       pendingFedAdjustment: balances.pendingFedAdjustment ?? 0,
     };
   });

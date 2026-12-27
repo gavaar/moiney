@@ -2,6 +2,14 @@ import { assertSafeAmount } from "../money";
 import { computeCronNextDate, type CronUnit } from "../scheduling";
 import type { PipeRule } from "./rules";
 
+export type FundingMode = "manual" | "automatic";
+
+/** Inner pipes created before funding modes always reconciled with their parent. */
+export function pipeFundingMode(pipe: { parentId?: string; fundingMode?: FundingMode }) {
+  if (pipe.parentId === undefined) return undefined;
+  return pipe.fundingMode ?? "automatic";
+}
+
 export type PipeRuleState<TPipeId extends string = string> = {
   parentId?: TPipeId;
   fed: number;

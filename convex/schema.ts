@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { pipeRuleValidator } from "./lib/pipes/ruleConfig";
+import { fundingModeValidator } from "./lib/pipes/fundingMode";
 import { historyEventValidator } from "./lib/events/validators";
 import { correctionSnapshot } from "./lib/events/corrections";
 
@@ -116,6 +117,7 @@ export default defineSchema({
     icon: v.string(),
     description: v.optional(v.string()),
     priority: v.number(),
+    fundingMode: v.optional(fundingModeValidator),
     capacity: v.number(),
     fed: v.number(),
     spent: v.number(),

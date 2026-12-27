@@ -9,6 +9,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireAuth } from "./lib/auth";
 import { ruleConfigurationFields } from "./lib/pipes/ruleConfig";
+import { fundingModeValidator } from "./lib/pipes/fundingMode";
 import { monthlyCaptureWindow } from "../domain/scheduling";
 import { scheduledRules } from "../domain/pipes/scheduledRules";
 import { loadAccountPipes } from "./lib/pipes/snapshot";
@@ -110,6 +111,7 @@ export const addPipe = mutation({
     icon: v.string(),
     description: v.optional(v.string()),
     priority: v.number(),
+    fundingMode: v.optional(fundingModeValidator),
     capacity: v.number(),
     parentId: v.id("pipes"),
     ruleConfig: v.optional(v.object(ruleConfigurationFields)),
@@ -130,6 +132,7 @@ export const updatePipe = mutation({
     description: v.optional(v.union(v.string(), v.null())),
     contingencyPipeId: v.optional(v.union(v.id("pipes"), v.null())),
     priority: v.optional(v.number()),
+    fundingMode: v.optional(fundingModeValidator),
     capacity: v.optional(v.number()),
     ruleConfig: v.optional(v.object(ruleConfigurationFields)),
   },

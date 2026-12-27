@@ -20,6 +20,59 @@ async function setup() {
 describe("pipe wizard saves", () => {
   afterEach(() => vi.useRealTimers());
 
+  it("shows legacy inner pipes as automatic before migration and leaves roots without a funding mode", async () => {
+    const { t, auth, root, source } = await setup();
+    const catalog = await auth.query(api.pipes.getPipes, {});
+    expect(catalog.find(pipe => pipe._id === root)).not.toHaveProperty("fundingMode");
+    expect(catalog.find(pipe => pipe._id === source)?.fundingMode).toBe("automatic");
+    expect(await t.run(ctx => ctx.db.get("pipes", source))).not.toHaveProperty("fundingMode");
+  });
+
+  it("defaults new inner pipes to manual funding and accepts automatic funding independently of settlement", async () => {
+    const { t, auth, root } = await setup();
+    const child = { parentId: root, icon: "pipe", priority: 2, capacity: 100 };
+    const manual = await auth.mutation(api.pipes.addPipe, {
+      ...child, name: "Trip", ruleConfig: { rule: "instant_settlement" },
+    });
+    expect(await t.run(ctx => ctx.db.get("pipes", manual))).toMatchObject({
+      fundingMode: "manual", rule: "instant_settlement",
+    });
+
+    const automatic = await auth.mutation(api.pipes.addPipe, {
+      ...child, name: "Reserve", fundingMode: "automatic",
+    });
+    const saved = await t.run(ctx => ctx.db.get("pipes", automatic));
+    expect(saved?.fundingMode).toBe("automatic");
+    expect(saved?.rule).toBeUndefined();
+  });
+
+  it("keeps funding independent of priority, settlement and the transition to a parent", async () => {
+    const { t, auth, source } = await setup();
+    const read = () => t.run(ctx => ctx.db.get("pipes", source));
+    const before = await read();
+    await auth.mutation(api.pipes.updatePipe, { pipeId: source, fundingMode: "manual" });
+    expect(await read()).toEqual({ ...before, fundingMode: "manual" });
+
+    await auth.mutation(api.pipes.addPipe, {
+      parentId: source, name: "Child", icon: "pipe", priority: 1, capacity: 100,
+    });
+    await auth.mutation(api.pipes.updatePipe, { pipeId: source, priority: 3 });
+    const parent = await read();
+    expect(parent).toMatchObject({ priority: 3, rule: "cron", fundingMode: "manual" });
+    await auth.mutation(api.pipes.updatePipe, { pipeId: source, fundingMode: "automatic" });
+    expect(await read()).toMatchObject({
+      priority: 3, rule: "cron", cronNextDate: parent?.cronNextDate, fundingMode: "automatic",
+    });
+  });
+
+  it("rejects a root funding mode without saving other edits", async () => {
+    const { t, auth, root } = await setup();
+    const before = await t.run(ctx => ctx.db.get("pipes", root));
+    await expect(auth.mutation(api.pipes.updatePipe, { pipeId: root, name: "Changed", fundingMode: "manual" }))
+      .rejects.toMatchObject({ data: { code: "FUNDING_MODE_REQUIRES_PARENT" } });
+    expect(await t.run(ctx => ctx.db.get("pipes", root))).toEqual(before);
+  });
+
   it.each(["updatePipe", "updatePipeRule"] as const)("enforces instant-only childless feeds through %s", async endpoint => {
     const { t, auth } = await setup();
     const root = await auth.mutation(api.pipes.addFeed, { name: "Wallet", icon: "pipe", initialFed: 1000 });
@@ -62,6 +115,7 @@ describe("pipe wizard saves", () => {
       pipeId: source,
       name: "Updated",
       capacity: 400,
+      fundingMode: "manual",
       ruleConfig: { rule: "spend_overflow" },
       contingencyPipeId: root
     })).rejects.toMatchObject({ data: { code: "INVALID_CONTINGENCY_TARGET" } });

@@ -1,5 +1,6 @@
 import type { Doc, Id } from "@convex/_generated/dataModel";
 
+import type { FundingMode } from "@domain/pipes";
 import type { PipeRule } from "@domain/pipes/rules";
 export type { PipeRule } from "@domain/pipes/rules";
 export type CronInterval = {
@@ -15,6 +16,7 @@ export type PipeModel = {
   icon: string;
   description?: string;
   priority: number;
+  fundingMode?: FundingMode;
   capacity: number;
   fed: number;
   spent: number;
@@ -40,6 +42,7 @@ export function normalizePipe(pipe: Doc<"pipes">): PipeModel {
   };
 
   if (pipe.parentId !== undefined) normalized.parentId = pipe.parentId;
+  if (pipe.fundingMode !== undefined) normalized.fundingMode = pipe.fundingMode;
   if (pipe.contingencyPipeId !== undefined) normalized.contingencyPipeId = pipe.contingencyPipeId;
   if (pipe.description !== undefined) normalized.description = pipe.description;
   if (pipe.pendingFedAdjustment !== undefined) {

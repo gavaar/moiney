@@ -27,6 +27,17 @@ A parent with zero capacity of its own can still have spending of its own.
 Use stored values as the input to aggregation. The pipe catalog already exposes
 subtree totals, so adding descendants to a catalog entry would count them twice.
 
+### Funding mode
+
+`fundingMode` belongs to the pipe's relationship with its immediate parent.
+Roots have no mode. New inner pipes default to `manual` and may explicitly
+select `automatic`. Priority, capacity sign and settlement rules are independent
+of this choice. Omitting the mode on edit or adding a child preserves it.
+
+An existing inner pipe with no stored mode reads as `automatic`. The backfill
+records that choice only where missing, preserving balances, schedules, history
+and any mode selected before the backfill reaches the pipe.
+
 ## D008: Rule Execution And Cap Update
 
 Status: Implemented
@@ -35,7 +46,7 @@ This section owns execution; [D008 presentation statistics](reporting.md#d008-pr
 owns the derived pipe-detail display.
 
 Pipe creation explicitly selects a root source type or an inner pipe's settlement
-behavior. Manual inner pipes persist no automatic rule. Creation atomically persists
+behavior. Inner pipes with manual settlement persist no automatic rule. Creation atomically persists
 the pipe, selected rule, eligible contingency, and creation event. Inner-pipe editing
 can change behavior but not ownership or root/source type; details, capacity, rule,
 and contingency changes are saved atomically. Unchanged fields and rules are omitted so unrelated edits cannot

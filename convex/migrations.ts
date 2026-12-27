@@ -118,3 +118,18 @@ export const m20261222_130000_correctSelfDestruct = internalMutation({
     return plan.correction;
   },
 });
+
+/**
+ * Persist existing funding behavior without reconciling balances.
+ * Dry run: bunx convex run migrations:m20261227_140000_backfillFundingModes '{"dryRun":true}'
+ * Apply:   bunx convex run migrations:m20261227_140000_backfillFundingModes '{"dryRun":false}'
+ */
+export const m20261227_140000_backfillFundingModes = migrations.define({
+  table: "pipes",
+  batchSize: 50,
+  migrateOne: (_ctx, pipe) => {
+    if (!pipe.parentId || pipe.fundingMode !== undefined) return;
+    if (pipe.deletionJobId) throw new Error("Finish pipe deletion before backfilling funding modes");
+    return { fundingMode: "automatic" } as const;
+  },
+});

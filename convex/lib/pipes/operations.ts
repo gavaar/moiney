@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import { assertAmountLimit } from "../../../domain/money";
+import { pipeFundingMode, type FundingMode } from "../../../domain/pipes";
 import { childAdditionImpact } from "../../../domain/pipes/contingencyEligibility";
 import { monthlyParentRule, type RuleConfiguration } from "../../../domain/pipes/rules";
 import { rulePatch } from "./ruleConfig";
@@ -72,6 +73,7 @@ export type AddPipeCommand = {
   icon: string;
   description?: string;
   priority: number;
+  fundingMode?: FundingMode;
   capacity: number;
   parentId: Id<"pipes">;
   ruleConfig?: RuleConfiguration;
@@ -105,6 +107,7 @@ export async function addPipeOperation(
     icon: command.icon,
     description: command.description,
     priority: command.priority,
+    fundingMode: command.fundingMode ?? "manual",
     capacity,
     fed: 0,
     spent: 0,
@@ -177,6 +180,7 @@ export type UpdatePipeCommand = {
   icon?: string;
   description?: string | null;
   priority?: number;
+  fundingMode?: FundingMode;
   capacity?: number;
   contingencyPipeId?: Id<"pipes"> | null;
   ruleConfig?: RuleConfiguration;
@@ -201,6 +205,10 @@ export async function updatePipeOperation(
     patch.description = command.description ?? undefined;
   }
   if (command.priority !== undefined) patch.priority = command.priority;
+  if (command.fundingMode !== undefined) {
+    if (!pipe.parentId) throw new ConvexError({ code: "FUNDING_MODE_REQUIRES_PARENT" });
+    if (command.fundingMode !== pipeFundingMode(pipe)) patch.fundingMode = command.fundingMode;
+  }
   if (command.capacity !== undefined) {
     patch.capacity = assertAmountLimit(command.capacity);
   }
