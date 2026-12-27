@@ -1,6 +1,7 @@
 import type { FunctionArgs } from "convex/server";
 import type { api } from "@convex/_generated/api";
 import { parseMoney } from "@domain/money";
+import { pipeFundingMode } from "@domain/pipes";
 import { previewChildContingencyOptions, prepareContingencyEligibility } from "@domain/pipes/contingencyEligibility";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import { ruleConfigurationFromDraft, ruleDraftValues, validateRuleDraft } from "@features/pipes/rules/rule-draft";
@@ -10,7 +11,7 @@ import { pipeRuleDraft, type PipeDraft } from "./pipe-draft";
 import { isFeedKind } from "@features/pipes/rules/config";
 
 export type PipeFormContext = { pipe?: PipeModel; pipes: readonly PipeModel[]; parentId?: string };
-type PipeCommand =
+export type PipeCommand =
   | { type: "update"; args: FunctionArgs<typeof api.pipes.updatePipe> }
   | { type: "addFeed"; args: FunctionArgs<typeof api.pipes.addFeed> }
   | { type: "addPipe"; args: FunctionArgs<typeof api.pipes.addPipe> };
@@ -69,7 +70,7 @@ export function pipeFormPolicy(draft: PipeDraft, context: PipeFormContext) {
     editing,
     root,
     accountingEditable,
-    priorityEditable: !root && mode !== "unselected",
+    fundingEditable: !root && mode !== "unselected",
     nameMinimum: root ? 2 : 3,
     allowRootCreation: !parentId,
     hasFeed: pipes.some(item => !item.parentId && !item.deletionJobId),
@@ -87,7 +88,11 @@ function pipeUpdateFromDraft(pipe: PipeModel, draft: PipeDraft, policy: PipeForm
   if ((draft.icon || "pipe") !== safeIconName(pipe.icon)) command.icon = draft.icon || "pipe";
   const description = draft.description.trim() ? draft.description : undefined;
   if (draft.description !== (pipe.description ?? "")) command.description = description ?? null;
-  if (policy.priorityEditable && draft.priority !== pipe.priority) command.priority = draft.priority;
+  if (policy.fundingEditable) {
+    if (draft.priority !== pipe.priority) command.priority = draft.priority;
+    const fundingMode = draft.automaticFunding ? "automatic" : "manual";
+    if (fundingMode !== pipeFundingMode(pipe)) command.fundingMode = fundingMode;
+  }
   if (!policy.accountingEditable) return command;
   const capacity = parseMoney(draft.capacity);
   if (capacity !== pipe.capacity) command.capacity = capacity;
@@ -118,7 +123,7 @@ export function preparePipeSubmission(draft: PipeDraft, context: PipeFormContext
   if (!pipe && (policy.root ? !policy.allowRootCreation : !owner)) return invalid("Select an owner pipe");
   const nameError = validatePipeName(draft.name, policy.nameMinimum);
   if (nameError) return invalid(nameError);
-  if (policy.priorityEditable && (!Number.isSafeInteger(draft.priority) || draft.priority < 0)) {
+  if (policy.fundingEditable && (!Number.isSafeInteger(draft.priority) || draft.priority < 0)) {
     return invalid("Enter a nonnegative whole priority");
   }
   if (policy.accountingEditable) {
@@ -160,6 +165,7 @@ export function preparePipeSubmission(draft: PipeDraft, context: PipeFormContext
         description: draft.description || undefined,
         icon: draft.icon || "pipe",
         priority: draft.priority,
+        fundingMode: draft.automaticFunding ? "automatic" : "manual",
         capacity: draft.capacity ? parseMoney(draft.capacity) : 0,
         ...(draft.kind === "none" ? {} : { ruleConfig: ruleConfigurationFromDraft(pipeRuleDraft(draft)) }),
         ...(contingency ? { contingencyPipeId: contingency.id } : {}),

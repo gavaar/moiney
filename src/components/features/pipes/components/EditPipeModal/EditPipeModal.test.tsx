@@ -280,12 +280,40 @@ describe("EditPipeModal", () => {
     expect(screen.getByLabelText("Step 1 of 2").getAttribute("aria-selected")).toBe("true");
   });
 
+  it.each(["pipe-1", "branch"])("lets a legacy inner pipe %s opt out without sending capacity or a rule", async key => {
+    render(<EditPipeModal visible entry="typeOverview" pipeId={id(key)} onClose={vi.fn()} />);
+    expect(screen.getByRole("radio", { name: "Automatic funding" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "Manual funding" }));
+    expect(screen.getByRole("textbox", { name: "Priority" }).getAttribute("aria-disabled")).not.toBe("true");
+    if (key === "pipe-1") expect(screen.getByText("Run now").hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByText("Submit"));
+    await waitFor(() => expect(updatePipe).toHaveBeenCalledExactlyOnceWith({ pipeId: key, fundingMode: "manual" }));
+  });
+
   it("shows details only for parents and never submits derived capacity", async () => {
     render(<EditPipeModal visible pipeId={id("root")} onClose={vi.fn()} />);
+    expect(screen.queryByRole("radio", { name: "Automatic funding" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Next step" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Wallet" } });
     fireEvent.click(screen.getByText("Submit"));
     await waitFor(() => expect(updatePipe).toHaveBeenCalledWith({ pipeId: "root", name: "Wallet" }));
+  });
+
+  it("follows live funding changes until edited and resets to the latest setting", () => {
+    const form = () => <EditPipeModal visible entry="typeOverview" pipeId={id("pipe-1")} onClose={vi.fn()} />;
+    const { rerender } = render(form());
+    const automatic = () => screen.getByRole("radio", { name: "Automatic funding" });
+    expect(automatic().getAttribute("aria-selected")).toBe("true");
+    allPipes[1] = { ...allPipes[1], fundingMode: "manual" };
+    rerender(form());
+    expect(automatic().getAttribute("aria-selected")).toBe("false");
+    fireEvent.click(automatic());
+    allPipes[1] = { ...allPipes[1], priority: 2 };
+    rerender(form());
+    expect(automatic().getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Reset changes" }));
+    expect(automatic().getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByText("Submit").hasAttribute("disabled")).toBe(true);
   });
 
   it("requires an explicit edit capacity instead of silently leaving it unchanged", () => {

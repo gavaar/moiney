@@ -30,7 +30,7 @@ export function buildPipeForm({ pipes, catalog, disabled, loading, draft, now, p
 
   const capacity = draft.capacity && !validatePipeCapacity(draft.capacity) ? parseMoney(draft.capacity) : 0;
   const ruleRows = buildRuleRows(pipeRuleDraft(draft), { capacity, disabled, now });
-  const { kind, icon, name, description, priority, contributed, amount, ownerId, pipeCapacity, contingencyPipeId } = {
+  const { kind, icon, name, description, priority, automaticFunding, contributed, amount, ownerId, pipeCapacity, contingencyPipeId } = {
     kind: input("kind",
       {
         type: "collapsible-select",
@@ -67,10 +67,21 @@ export function buildPipeForm({ pipes, catalog, disabled, loading, draft, now, p
     description: input("description", { label: "Description", placeholder: "Optional description", multiline: true, numberOfLines: 3 }),
     priority: input("priority",
       { type: "number", label: "Priority", min: 0, step: 1 },
+      { description: draft.automaticFunding ? "Lower numbers receive funds first." : "Sets list and settlement order." },
+    ),
+    automaticFunding: input("automaticFunding",
       {
-         description: `Order in which funds are received.
-Lower receive sooner.`,
-      }
+        type: "toggle",
+        options: [
+          { label: "Manual funding", icon: "gesture-tap-hold" },
+          { label: "Automatic funding", icon: "flash-outline" },
+        ],
+      },
+      {
+        description: draft.automaticFunding
+          ? "Take available funds from the owner up to capacity and return any excess. Negative capacity draws credit automatically."
+          : "This pipe won’t automatically take funds from its owner or return excess funds.",
+      },
     ),
     contributed: input("contributed",
       { type: "decimal", label: "Contributed amount", placeholder: "0.00", validator: validateOpeningMoney },
@@ -104,7 +115,7 @@ Independe of current funds. Leave blank to set to zero.`,
       },
       {
         grow: 2,
-        description: `Size of the container (budget). Funds will be added up to this amount. Depending on pipe type, capacity can vary`,
+        description: "Use a positive amount for a budget or a negative amount for a loan.",
       },
     ),
     contingencyPipeId: input("contingencyPipeId", {
@@ -129,7 +140,8 @@ Independe of current funds. Leave blank to set to zero.`,
       return form(
         page(
           row(icon, name),
-          policy.priorityEditable && row(priority),
+          policy.fundingEditable && row(priority),
+          policy.fundingEditable && row(automaticFunding),
           row(description),
         ),
       );
@@ -157,6 +169,7 @@ Independe of current funds. Leave blank to set to zero.`,
           draft.kind && row(ownerId),
           draft.kind && row(icon, name),
           draft.kind && row(priority, pipeCapacity),
+          row(automaticFunding),
         ),
         page(
           ...ruleRows,

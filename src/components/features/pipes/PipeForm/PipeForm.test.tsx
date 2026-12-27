@@ -25,10 +25,87 @@ function create(parentId?: Id<"pipes">) {
   return rendered;
 }
 function choose(name: string) { fireEvent.click(screen.getByRole("button", { name })); }
+function funding(name: "Manual" | "Automatic") { return screen.getByRole("radio", { name: name + " funding" }); }
 
 describe("unified pipe creation", () => {
   beforeEach(() => { vi.clearAllMocks(); allPipes = [root]; });
   afterEach(() => vi.useRealTimers());
+
+  it("defaults to manual funding and keeps the selected mode and priority across settlement types", async () => {
+    allPipes = [root, { ...root, id: "sibling" as Id<"pipes">, parentId: rootId }];
+    create(rootId); choose("Manual");
+    expect(funding("Manual").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(funding("Automatic"));
+    choose("Increase Priority");
+    choose("Pipe type"); choose("Instant");
+    expect(funding("Automatic").getAttribute("aria-selected")).toBe("true");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Travel" } });
+    choose("Submit");
+    await waitFor(() => expect(addPipe).toHaveBeenCalledWith(expect.objectContaining({
+      fundingMode: "automatic", priority: 1, ruleConfig: expect.objectContaining({ rule: "instant_settlement" }),
+    })));
+  });
+
+  it("warns about drawing credit on creation only when automatic funding is selected", () => {
+    create(rootId); choose("Manual");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Card" } });
+    fireEvent.change(screen.getByLabelText("Starting capacity?"), { target: { value: "-100" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(funding("Automatic"));
+    expect(screen.getByRole("alert").textContent).toMatch(/100.00 to the owner.*100.00 in debt/i);
+    fireEvent.click(funding("Manual"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("includes accrued capacity in the funding preview for a backdated schedule", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 8, 3, 12));
+    const pipe: PipeModel = {
+      ...root,
+      id: "child" as Id<"pipes">,
+      parentId: rootId,
+      name: "Travel",
+      fundingMode: "manual",
+      capacity: 1000,
+      fed: 0,
+      rule: "cron",
+      cronInterval: { interval: 1, unit: "days" },
+      cronNextDate: Date.UTC(2026, 8, 1, 5),
+    };
+    allPipes = [{ ...root, capacity: 1000 }, pipe];
+    render(<OptionListHost><PipeForm mode="edit" pipe={pipe} initialStep={0} onClose={vi.fn()} /></OptionListHost>);
+    fireEvent.click(funding("Automatic"));
+    expect(screen.getByRole("alert").textContent).toContain("10.00 from the owner");
+    choose("Next step");
+    fireEvent.change(screen.getByLabelText("Cap update"), { target: { value: "5" } });
+    expect(screen.getByRole("alert").textContent).toContain("25.00 from the owner");
+  });
+
+  it("previews only the funds an intermediate pipe can receive, excluding its manual children", async () => {
+    const group: PipeModel = {
+      ...root, id: "group" as Id<"pipes">, parentId: rootId, name: "Travel", fundingMode: "manual", fed: 6000, capacity: 20000,
+    };
+    const train = { ...group, id: "train" as Id<"pipes">, parentId: group.id, name: "Train", fed: 1000, capacity: 3000, fundingMode: "automatic" as const };
+    const hotel = { ...group, id: "hotel" as Id<"pipes">, parentId: group.id, name: "Hotel", fed: 5000, capacity: 17000 };
+    allPipes = [{ ...root, capacity: 20000 }, group, train, hotel];
+    render(<OptionListHost><PipeForm mode="edit" pipe={group} onClose={vi.fn()} /></OptionListHost>);
+    fireEvent.click(funding("Automatic"));
+    expect(screen.getByRole("alert").textContent).toMatch(/20.00 from the owner.*60.00 to 80.00/);
+    choose("Submit");
+    await waitFor(() => expect(updatePipe).toHaveBeenCalledWith({ pipeId: group.id, fundingMode: "automatic" }));
+  });
+
+  it("updates the excess warning as capacity changes and clears it when no money would move", () => {
+    const pipe: PipeModel = {
+      ...root, id: "child" as Id<"pipes">, parentId: rootId, name: "Trip", fundingMode: "manual", capacity: 8000,
+    };
+    allPipes = [{ ...root, capacity: 8000 }, pipe];
+    render(<OptionListHost><PipeForm mode="edit" pipe={pipe} initialStep={0} onClose={vi.fn()} /></OptionListHost>);
+    fireEvent.click(funding("Automatic"));
+    expect(screen.getByRole("alert").textContent).toMatch(/20.00 to the owner.*100.00 to 80.00/);
+    fireEvent.change(screen.getByLabelText("Capacity"), { target: { value: "120" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 
   it("shares hierarchy between owner and restricted contingency pickers without making structural parents selectable", () => {
     const reserve = { ...root, id: "reserve" as Id<"pipes">, parentId: rootId, name: "Reserve" };
@@ -55,6 +132,7 @@ describe("unified pipe creation", () => {
       expect(screen.getByRole("button", { name })).toBeTruthy();
     }
     choose("Boiler");
+    expect(screen.queryByRole("radio", { name: "Automatic funding" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Next step" })).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Investments" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Initial amount" }), { target: { value: "12.34" } });
@@ -70,6 +148,7 @@ describe("unified pipe creation", () => {
     create(rootId);
     expect(screen.getByRole("button", { name: "Basic feed" }).getAttribute("aria-disabled")).toBe("true");
     choose(title);
+    expect(funding("Manual").getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("button", { name: "Owner pipe" }).textContent).toContain("Wallet");
     expect(screen.getByRole("button", { name: "Icon" })).toBeTruthy();
     for (const name of ["Name", "Priority", "Starting capacity?"]) expect(screen.getByRole("textbox", { name })).toBeTruthy();

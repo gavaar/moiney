@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { pipeFundingMode } from "@domain/pipes";
 import { childAdditionImpact } from "@domain/pipes/contingencyEligibility";
 import { Button } from "@ui/Button";
 import { Form, FormActionRow, type FormPage } from "@ui/Form";
@@ -17,20 +18,27 @@ import { buildPipeForm, type PipeFormValues } from "./pipe-form.config";
 import { parsePipeKind, PIPE_KINDS } from "@features/pipes/rules/config";
 import { changePipeSession, createPipeSession, readPipeSession, resetPipeSession } from "./pipe-session";
 import { preparePipeSubmission } from "./pipe-form-policy";
+import { automaticFundingWarning } from "./funding-preview";
 
 export type PipeFormProps = ({ mode: "create"; parentId?: Id<"pipes">; typePickerInitiallyExpanded?: boolean } | { mode: "edit"; pipe: PipeModel; initialStep?: number }) & {
   onClose: () => void;
   onDismissStateChange?: OnDismissStateChange;
 };
 
-function buildWarnings(owner: PipeModel | undefined, all: readonly PipeModel[]) {
+function buildWarnings(owner: PipeModel | undefined, all: readonly PipeModel[], automaticFunding: boolean) {
   if (!owner) return [];
   const { firstChild, lostDonorId, releasedSources } = childAdditionImpact(all, owner);
   if (!firstChild) return [];
 
+  const ownerFunding = pipeFundingMode(owner) === "automatic"
+    ? `Excess funds from '${owner.name}' can return to its owner.`
+    : `Existing funds stay in '${owner.name}'.`;
+  const funding = automaticFunding
+    ? "Funds can move between pipes based on capacity and priority."
+    : `With manual funding, the new pipe starts with no funds. ${ownerFunding}`;
   const warnings = [
     `'${owner.name}' becomes a parent. You can no longer record expenses, send transfers or settle it manually.`,
-    "Its own capacity resets to zero. Total capacity comes from its children. Funds can move between pipes based on capacity and priority.",
+    `Its own capacity resets to zero. Total capacity comes from its children. ${funding}`,
     `Spending, refunds and pending adjustments stay on '${owner.name}' until monthly settlement. It runs on the first of each month at 05:00 UTC and replaces any current rule or scheduled deletion.`,
   ];
 
@@ -69,7 +77,7 @@ export function PipeForm(props: PipeFormProps) {
   const historyCache = useOptionalEventHistoryCache();
   const alert = useAlert();
   const owner = pipes.find(item => item.id === draft.ownerId);
-  const warnings = policy.mode === "create-inner" ? buildWarnings(owner, all) : [];
+  const warnings = policy.mode === "create-inner" ? buildWarnings(owner, all, draft.automaticFunding) : [];
   const warningKey = JSON.stringify([draft.ownerId, warnings]);
   const [acknowledgement, setAcknowledgement] = useState({ key: warningKey, checked: false });
   // Acknowledgement belongs to these consequences, not to a previously visited owner.
@@ -78,6 +86,9 @@ export function PipeForm(props: PipeFormProps) {
   const needsAcknowledgement = warnings.length > 0 && !warningsAcknowledged;
   const { root, canRun } = policy;
   const submission = preparePipeSubmission(draft, context, validationTime);
+  const fundingWarning = submission.status === "ready"
+    ? automaticFundingWarning(submission.command, all, validationTime)
+    : undefined;
   const valid = submission.status !== "invalid";
 
   useEffect(() => { onDismissStateChange?.(hasUnsavedChanges, busy); }, [hasUnsavedChanges, busy, onDismissStateChange]);
@@ -165,6 +176,7 @@ export function PipeForm(props: PipeFormProps) {
         icon: headerPipe ? safeIconName(headerPipe.icon) : "pipe",
       }}
       actions={<View className="gap-1">
+        {fundingWarning ? <Text accessibilityRole="alert" className="text-sm text-warning">{fundingWarning}</Text> : null}
         <FormActionRow onClear={reset} clearDisabled={busy} clearLabel={editing ? "Reset changes" : "Clear form"}
           clearIcon={editing ? "restore" : "eraser"}>
           <View className="flex-row flex-wrap justify-end gap-2 flex-1">

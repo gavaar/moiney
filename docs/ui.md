@@ -188,12 +188,15 @@ including after clearing the form. Contextual Add child shows feeds disabled,
 preselects a changeable owner, and retains that restriction after owner changes.
 Without a feed, inner choices are disabled and their section explains why. Root
 creation has one page; inner forms have type, rule explanation, owner, icon, name,
-priority, and capacity on the first page, with behavior-specific settings,
+priority, capacity, and funding mode on the first page, with behavior-specific settings,
 contingency, and description on the second. Selection collapses
 the picker without advancing. Existing inner editors start on the second page; rule
 shortcuts start on the collapsed type overview with a read-only owner and no feed
-choices. Parents and roots have details-only editors. Accounting constraints are
-owned by [Accounting](domain/accounting.md).
+choices. Parents and roots have details-only editors. All inner pipes, including
+parents, can edit priority and [funding mode](domain/accounting.md#funding-mode)
+independently of settlement. Roots have neither control. When enabling automatic
+funding would move money, a non-blocking preview shows the estimated change
+near Submit. It uses the proposed settings and current catalog balances.
 
 Mode, step, and type changes preserve session drafts; only the active type is
 validated and submitted. Explicit local edits, including inactive type options,
@@ -204,7 +207,7 @@ nothing to save, guidance directs the user to the edited type or Reset changes.
 Restored contingency must be eligible under the current owner; owner changes clear
 an invalid donor with an explanation. Creating the first child adds a third page
 for non-dismissible warnings about [how becoming a parent affects balances](domain/accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending),
-settlement, available actions, and any lost contingency coverage.
+settlement, funding mode, available actions, and any lost contingency coverage.
 Its “I understand” checkbox must be checked before submitting
 from any page. Acknowledgement survives step/mode navigation and unrelated edits,
 but resets when the owner or warnings change, on Clear, and on reopening. Owners
