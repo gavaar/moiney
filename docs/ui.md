@@ -229,6 +229,11 @@ funding, capacity and automatic redistribution. Changing the requested move
 or its projected consequences resets that acknowledgement. Editing the
 optional description leaves it intact.
 
+Parents also offer [Distribute available funding](domain/accounting.md#one-time-distribution).
+The preview shows the parent's available and remaining amounts and each
+proposed movement. Confirmation applies that sequence once. A changed plan
+requires another review.
+
 ## Organization And Naming
 
 Follow the global [folder-structure rules](engineering-principles.md#folder-structure)

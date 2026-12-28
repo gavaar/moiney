@@ -8,17 +8,19 @@ import { DeletePipeConfirmation } from "@features/pipes/InnerPipesScreen/compone
 import { EditPipeModal } from "@features/pipes/components/EditPipeModal";
 import { AddPipeModal } from "@features/pipes/InnerPipesScreen/components/AddPipeModal";
 import { usePipeSelection } from "@features/pipes/context/PipeSelectionContext";
+import { DistributionModal } from "./components/DistributionModal/DistributionModal";
 import { AllocationModal } from "./components/AllocationModal/AllocationModal";
 
 type OptionsButtonProps = {
   pipeId: Id<"pipes">;
+  hasChildren?: boolean;
   disabled?: boolean;
 };
 
-export function OptionsButton({ pipeId, disabled = false }: OptionsButtonProps) {
+export function OptionsButton({ pipeId, hasChildren, disabled = false }: OptionsButtonProps) {
   const { selectedPipePath, selectPipe } = usePipeSelection();
   const [showOptions, setShowOptions] = useState(false);
-  const [allocationId, setAllocationId] = useState<Id<"pipes"> | null>(null);
+  const [funding, setFunding] = useState<{ action: "allocate" | "distribute"; pipeId: Id<"pipes"> } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -65,12 +67,27 @@ export function OptionsButton({ pipeId, disabled = false }: OptionsButtonProps) 
           className="flex-row items-center gap-2 px-2 py-1"
           onPress={() => {
             setShowOptions(false);
-            setAllocationId(pipeId);
+            setFunding({ action: "allocate", pipeId });
           }}
         >
           <Icon name="swap-horizontal-outline" size={20} color={colors.secondary} />
           <Text className="text-text text-sm">Allocate funding</Text>
         </Pressable>
+        {hasChildren && <>
+          <View className="h-2" />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Distribute available funding"
+            className="flex-row items-center gap-2 px-2 py-1"
+            onPress={() => {
+              setShowOptions(false);
+              setFunding({ action: "distribute", pipeId });
+            }}
+          >
+            <Icon name="flash-outline" size={20} color={colors.secondary} />
+            <Text className="text-text text-sm shrink">Distribute available funding</Text>
+          </Pressable>
+        </>}
         <View className="h-2" />
         <Pressable
           accessibilityRole="button"
@@ -100,7 +117,8 @@ export function OptionsButton({ pipeId, disabled = false }: OptionsButtonProps) 
         </Pressable>
       </Popover>
 
-      {allocationId && <AllocationModal pipeId={allocationId} onClose={() => setAllocationId(null)} />}
+      {funding?.action === "allocate" && <AllocationModal pipeId={funding.pipeId} onClose={() => setFunding(null)} />}
+      {funding?.action === "distribute" && <DistributionModal pipeId={funding.pipeId} onClose={() => setFunding(null)} />}
 
       <AddPipeModal
         parentId={pipeId}

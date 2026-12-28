@@ -1,5 +1,8 @@
 import { assertSafeAmount, MAX_AMOUNT } from "../money";
-import { buildChildrenMap, computePipeTree, findAccountingTree, reconcileFunding, type FundingMode } from "./pipes";
+import {
+  availableFunding, buildChildrenMap, calculatePipeAllocations, computePipeTree, findAccountingTree,
+  fundingBranches, reconcileFunding, type FundingMode, type FundingMovement,
+} from "./pipes";
 
 type AllocationPipe<Id extends string> = {
   _id: Id;
@@ -35,7 +38,11 @@ function resolveAllocation<Id extends string>(
   });
   const { updates, movements } = reconcileFunding(moved);
   const finalFed = new Map(updates.map(update => [update._id, assertSafeAmount(update.fed)]));
-  const changes: typeof updates = [];
+  return { changes: fundingChanges(tree, finalFed), moved, finalFed, movements };
+}
+
+function fundingChanges<Id extends string>(tree: readonly AllocationPipe<Id>[], finalFed: ReadonlyMap<Id, number>) {
+  const changes: { _id: Id; fed: number }[] = [];
   let net = 0n;
   for (const pipe of tree) {
     const fed = finalFed.get(pipe._id)!;
@@ -55,7 +62,7 @@ function resolveAllocation<Id extends string>(
     return total;
   }
   checkedTotal(tree[0]._id);
-  return { changes, moved, finalFed, movements };
+  return changes;
 }
 
 export function planFundingAllocation<Id extends string>(
@@ -92,4 +99,40 @@ export function previewFundingAllocation<Id extends string>(
     redistributed: assertSafeAmount(redistributed),
     unchanged: changes.length === 0,
   };
+}
+
+/** Open the source links once. Never collect excess or move a descendant’s existing funds. */
+export function planFundingDistribution<Id extends string>(
+  pipes: readonly (AllocationPipe<Id> & { spent: number })[],
+  pipeId: Id,
+) {
+  const tree = findAccountingTree(pipes, pipeId);
+  const source = tree?.find(pipe => pipe._id === pipeId);
+  if (!tree || !source) return { error: "PIPE_NOT_FOUND" } as const;
+  if (tree.some(pipe => pipe.deletionJobId)) return { error: "ALLOCATION_TREE_FROZEN" } as const;
+  const branches = fundingBranches(tree, pipeId);
+  const children = buildChildrenMap(branches);
+  if (!children.has(pipeId)) return { error: "DISTRIBUTION_REQUIRES_CHILDREN" } as const;
+
+  const totals = computePipeTree(branches);
+  const finalFed = new Map(tree.map(pipe => [pipe._id, assertSafeAmount(pipe.fed)]));
+  const movements: FundingMovement<Id>[] = [];
+  // Refunds can increase liquidity beyond the amount on hand. This action never borrows.
+  const available = Math.max(0, Math.min(source.fed, availableFunding(source)));
+  const queue = [{ id: pipeId, budget: available }];
+  for (const { id, budget } of queue) {
+    const targets = (children.get(id) ?? []).map(child => {
+      const { capacity, fed } = totals.get(child._id)!;
+      return { id: child._id, priority: child.priority, capacity: assertSafeAmount(capacity), fed: assertSafeAmount(fed) };
+    });
+    for (const { childId, amount } of calculatePipeAllocations(budget, targets)) {
+      const received = assertSafeAmount(finalFed.get(childId)! + amount);
+      movements.push({ from: id, to: childId, amountCents: amount });
+      finalFed.set(id, assertSafeAmount(finalFed.get(id)! - amount));
+      finalFed.set(childId, received);
+      if (received > 0 && children.has(childId)) queue.push({ id: childId, budget: Math.min(amount, received) });
+    }
+  }
+  const remaining = available - (source.fed - finalFed.get(pipeId)!);
+  return { available, remaining, movements, changes: fundingChanges(tree, finalFed) };
 }

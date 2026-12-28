@@ -75,6 +75,26 @@ A [deletion freeze](deletion.md#d002-pipe-deletion-and-transaction-history)
 anywhere in the tree blocks allocation. External feeds enter at roots.
 [Transfers](transactions.md#d013-transfer-pipe-eligibility) move funding between trees.
 
+### One-time distribution
+
+Distribute available funding runs the priority allocator once for a parent's
+direct children, including manual children. Each child's demand includes only
+its own balances and descendants connected by automatic funding. Lower
+priority numbers go first. Children with the same priority share the available
+amount up to their targets. Unused funding stays with the parent.
+
+The budget is the parent's own [available funding](#manual-allocation), capped
+at its positive own `fed` so unsettled refunds cannot cause borrowing. The
+distribution only moves money down. It never collects excess, draws credit or
+shares a deficit. An intermediate pipe can pass on at most the new funding it
+received and only through automatic links, after covering any negative own
+funding. Funding modes, spending, schedules and boiler principal stay unchanged.
+
+The server recomputes every movement in the owned tree and rejects a changed
+sequence or a deletion freeze before writing. The movements form one
+[automatic allocation group](events.md#automatic-allocations), even though a
+user starts the run. An empty distribution creates no history.
+
 ## D008: Rule Execution And Cap Update
 
 Status: Implemented

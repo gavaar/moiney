@@ -66,7 +66,7 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
           <Breadcrumb />
         </ScrollView>
-        <OptionsButton pipeId={selectedId} disabled={isDeleting} />
+        <OptionsButton pipeId={selectedId} hasChildren={children.length > 0} disabled={isDeleting} />
       </View>
 
       <View style={{ flex: 3, minHeight: 0 }}>

@@ -14,7 +14,7 @@ export {
   shouldTriggerPipeRule,
   splitEvenly,
 } from "./pipes";
-export { planFundingAllocation, previewFundingAllocation, type FundingAllocation } from "./allocation";
+export { planFundingAllocation, planFundingDistribution, previewFundingAllocation, type FundingAllocation } from "./allocation";
 export type { FundingMode, FundingMovement, PipeRulePatch, PipeRuleState } from "./pipes";
 export { prepareContingencyEligibility } from "./contingencyEligibility";
 export type { ContingencyTopologyNode } from "./contingencyEligibility";

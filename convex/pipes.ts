@@ -18,6 +18,7 @@ import {
   addFeedOperation,
   addPipeOperation,
   allocateFundingOperation,
+  distributeFundingOperation,
   type CronContinuation,
   executePipeRuleNowOperation,
   projectPipeCatalog,
@@ -85,6 +86,18 @@ export const processPipeDeletion = internalMutation({
       (ctx, jobId) => schedulePipeDeletion(ctx, jobId, args.rulesNow),
       (ctx, userId) => ctx.scheduler.runAfter(0, internal.pipes.processDueSelfDestructForUser, { userId, now: args.rulesNow }),
     );
+  },
+});
+
+export const distributeFunding = mutation({
+  args: {
+    pipeId: v.id("pipes"),
+    movements: v.array(v.object({ from: v.id("pipes"), to: v.id("pipes"), amountCents: v.number() })),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const userId = await requireAuth(ctx);
+    return distributeFundingOperation(ctx, userId, args, Date.now());
   },
 });
 

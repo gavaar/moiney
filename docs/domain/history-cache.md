@@ -54,8 +54,9 @@ after hydration reseeds the head and deduplicates overlapping entry IDs. A head
 refresh preserves a valid loaded tail; an invalidated snapshot or an exhausted
 server head replaces membership instead.
 
-Financial creation, editing, direct deletion, manual allocation, manual settlement
-and completed pipe deletion explicitly invalidate event snapshot membership.
+Financial creation, editing, direct deletion, manual allocation, one-time
+distribution, manual settlement and completed pipe deletion explicitly
+invalidate event snapshot membership.
 Creating or editing a child pipe also invalidates membership because it can
 redistribute funding. Current-only boiler corrections invalidate membership
 when they produce [automatic allocations](events.md#automatic-allocations).

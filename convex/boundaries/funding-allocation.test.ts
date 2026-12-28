@@ -246,3 +246,47 @@ it("discards the pair when both endpoints are in the same deleted subtree", asyn
   }
   expect(await read(root)).toMatchObject({ fed: 200 });
 });
+
+it("commits an approved distribution and its automatic history once, preserving manual settings and principal", async () => {
+  const { auth, root, leaf, parent, sibling, read } = await setup();
+  const command = { pipeId: root, movements: [{ from: root, to: sibling, amountCents: 100 }] };
+  await auth.mutation(api.pipes.distributeFunding, command);
+  expect(await read(root)).toMatchObject({ fed: 100, contributedFed: 150 });
+  expect(await read(sibling)).toMatchObject({ fed: 100, fundingMode: "manual", spent: 0 });
+  for (const id of [parent, leaf]) expect(await read(id)).toMatchObject({ fed: 0, fundingMode: "manual" });
+  await expect(auth.mutation(api.pipes.distributeFunding, command))
+    .rejects.toMatchObject({ data: { code: "DISTRIBUTION_CHANGED" } });
+  const result = await auth.query(api.events.list, { allocations: "all" });
+  expect(result.events).toHaveLength(2);
+  expect(result.events).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: "automatic_allocation", pipeId: root, amountCents: -100 }),
+    expect.objectContaining({ type: "automatic_allocation", pipeId: sibling, amountCents: 100 }),
+  ]));
+  expect(result.events[0].operationId).toBe(result.events[1].operationId);
+});
+
+it("rejects foreign, frozen, childless or changed distribution plans before any movement", async () => {
+  const { t, auth, userId, root, sibling, leaf, read } = await setup();
+  const command = { pipeId: root, movements: [{ from: root, to: sibling, amountCents: 100 }] };
+  await expect(t.mutation(api.pipes.distributeFunding, command)).rejects.toThrow("Not authenticated");
+  const other = await t.run(ctx => ctx.db.insert("users", { username: "other", email: "other@example.com", password: "hash" }));
+  await expect(t.withIdentity({ subject: other }).mutation(api.pipes.distributeFunding, command))
+    .rejects.toMatchObject({ data: { code: "PIPE_NOT_FOUND" } });
+  await expect(auth.mutation(api.pipes.distributeFunding, { pipeId: sibling, movements: [] }))
+    .rejects.toMatchObject({ data: { code: "DISTRIBUTION_REQUIRES_CHILDREN" } });
+  await t.run(ctx => ctx.db.patch("pipes", sibling, { fed: 10 }));
+  await expect(auth.mutation(api.pipes.distributeFunding, command))
+    .rejects.toMatchObject({ data: { code: "DISTRIBUTION_CHANGED" } });
+  await t.run(async ctx => {
+    const deletionJobId = await ctx.db.insert("pipeDeletionJobs", {
+      userId, deleteTransactions: false, memberPipeIds: [leaf], initialBalance: 0,
+      phase: "processingTransactions", memberIndex: 0, historySource: "events",
+    });
+    await ctx.db.patch("pipes", leaf, { deletionJobId });
+  });
+  await expect(auth.mutation(api.pipes.distributeFunding, command))
+    .rejects.toMatchObject({ data: { code: "ALLOCATION_TREE_FROZEN" } });
+  expect(await read(root)).toMatchObject({ fed: 200 });
+  expect(await read(sibling)).toMatchObject({ fed: 10 });
+  expect((await auth.query(api.events.list, { allocations: "all" })).events).toEqual([]);
+});

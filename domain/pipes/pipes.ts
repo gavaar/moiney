@@ -398,17 +398,23 @@ type FundingPipe<Id extends string> = {
   fed?: number;
 };
 
+export function fundingBranches<Id extends string, Pipe extends FundingPipe<Id>>(
+  pipes: readonly Pipe[], distributeFrom?: Id,
+) {
+  // Each manual pipe starts a separate funding tree. Its automatic children
+  // still reconcile locally, while the original hierarchy retains all balances.
+  return pipes.map(pipe =>
+    pipe.parentId !== distributeFrom && pipeFundingMode(pipe) === "manual" ? { ...pipe, parentId: undefined } : pipe,
+  );
+}
+
 export function recalculatePipes<Id extends string>(pipes: readonly FundingPipe<Id>[]) {
   return reconcileFunding(pipes).updates;
 }
 
 /** Preserve every nonzero edge crossing, even when later steps cancel a pipe's net change. */
 export function reconcileFunding<TPipeId extends string>(pipes: readonly FundingPipe<TPipeId>[]) {
-  // Each manual pipe starts a separate funding tree. Its automatic children
-  // still reconcile locally, while the original hierarchy retains all balances.
-  const fundingForest = pipes.map(pipe =>
-    pipeFundingMode(pipe) === "manual" ? { ...pipe, parentId: undefined } : pipe,
-  );
+  const fundingForest = fundingBranches(pipes);
   const computed = computePipeTree(fundingForest);
   const childrenByParent = buildChildrenMap(fundingForest);
 

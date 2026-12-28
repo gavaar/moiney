@@ -2,7 +2,10 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import { assertAmountLimit } from "../../../domain/money";
-import { pipeFundingMode, planFundingAllocation, type FundingAllocation, type FundingMode } from "../../../domain/pipes";
+import {
+  pipeFundingMode, planFundingAllocation, planFundingDistribution,
+  type FundingAllocation, type FundingMode, type FundingMovement,
+} from "../../../domain/pipes";
 import { childAdditionImpact } from "../../../domain/pipes/contingencyEligibility";
 import { monthlyParentRule, type RuleConfiguration } from "../../../domain/pipes/rules";
 import { rulePatch } from "./ruleConfig";
@@ -28,6 +31,35 @@ async function checkPipeLimit(
   return pipes;
 }
 
+async function applyFundingPlan(
+  ctx: MutationCtx,
+  pipes: Doc<"pipes">[],
+  plan: { movements: FundingMovement<Id<"pipes">>[]; changes: { _id: Id<"pipes">; fed: number }[] },
+  now: number,
+): Promise<null> {
+  await recordReconciliation(ctx, pipes, plan.movements, now);
+  await Promise.all(plan.changes.map(({ _id, fed }) => ctx.db.patch("pipes", _id, { fed })));
+  return null;
+}
+
+export async function distributeFundingOperation(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  { pipeId, movements }: { pipeId: Id<"pipes">; movements: FundingMovement<Id<"pipes">>[] },
+  now: number,
+) {
+  const pipes = await loadAccountPipes(ctx, userId);
+  const plan = planFundingDistribution(pipes, pipeId);
+  if ("error" in plan) throw new ConvexError({ code: plan.error });
+
+  // Compare the entire preview, including intermediate hops, before committing the server's plan.
+  if (movements.length !== plan.movements.length || plan.movements.some((move, index) => {
+    const expected = movements[index];
+    return move.from !== expected.from || move.to !== expected.to || move.amountCents !== expected.amountCents;
+  })) throw new ConvexError({ code: "DISTRIBUTION_CHANGED" });
+  return applyFundingPlan(ctx, pipes, plan, now);
+}
+
 export async function allocateFundingOperation(
   ctx: MutationCtx,
   userId: Id<"users">,
@@ -40,9 +72,7 @@ export async function allocateFundingOperation(
   const source = pipes.find(pipe => pipe._id === command.from)!;
   const destination = pipes.find(pipe => pipe._id === command.to)!;
   await recordAllocationHistory(ctx, source, destination, command.amountCents, now, command.description);
-  await recordReconciliation(ctx, pipes, plan.movements, now);
-  await Promise.all(plan.changes.map(({ _id, fed }) => ctx.db.patch("pipes", _id, { fed })));
-  return null;
+  return applyFundingPlan(ctx, pipes, plan, now);
 }
 
 export type AddFeedCommand = {

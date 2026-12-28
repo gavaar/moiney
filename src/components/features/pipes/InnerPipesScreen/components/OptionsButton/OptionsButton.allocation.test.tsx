@@ -19,6 +19,7 @@ const trip: PipeModel = {
 const other = { ...root, name: "Other tree", id: id("other") };
 let allPipes: PipeModel[];
 const allocate = vi.fn();
+const distribute = vi.fn();
 const invalidateHistory = vi.fn();
 vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => true }));
 vi.mock("@features/pipes/components/EditPipeModal", () => ({ EditPipeModal: () => null }));
@@ -27,8 +28,8 @@ vi.mock("@features/pipes/context/PipeSelectionContext", () => ({ usePipeSelectio
 vi.mock("@features/transactions/cache/EventHistoryCacheContext", () => ({ useEventHistoryCache: () => ({ invalidateHistory }) }));
 vi.mock("@features/pipes/InnerPipesScreen/components/DeletePipeConfirmation", () => ({ DeletePipeConfirmation: () => null }));
 vi.mock("@features/pipes/InnerPipesScreen/components/AddPipeModal", () => ({ AddPipeModal: () => null }));
-vi.mock("@convex/_generated/api", () => ({ api: { pipes: { allocateFunding: "allocate" } } }));
-vi.mock("convex/react", () => ({ useMutation: (name: string) => name === "allocate" ? allocate : undefined }));
+vi.mock("@convex/_generated/api", () => ({ api: { pipes: { allocateFunding: "allocate", distributeFunding: "distribute" } } }));
+vi.mock("convex/react", () => ({ useMutation: (name: string) => name === "allocate" ? allocate : distribute }));
 vi.mock("@ui/Icon", () => ({ Icon: () => null, safeIconName: (name: string) => name }));
 vi.mock("react-native", async importOriginal => {
   const native = await importOriginal<typeof import("react-native")>();
@@ -38,7 +39,7 @@ vi.mock("react-native", async importOriginal => {
 function button(name: string) { return screen.getByRole("button", { name }); }
 function click(name: string) { fireEvent.click(button(name)); }
 function fill(name: string, value: string) { fireEvent.change(screen.getByLabelText(name), { target: { value } }); }
-function menu(pipe: PipeModel) { return <ConfirmModalProvider><OptionsButton pipeId={pipe.id} /></ConfirmModalProvider>; }
+function menu(pipe: PipeModel) { return <ConfirmModalProvider><OptionsButton pipeId={pipe.id} hasChildren={allPipes.some(child => child.parentId === pipe.id)} /></ConfirmModalProvider>; }
 function open(pipe: PipeModel) {
   const view = render(menu(pipe));
   click("Pipe options");
@@ -48,6 +49,7 @@ function open(pipe: PipeModel) {
 
 beforeEach(() => {
   allPipes = [root, trip, other];
+  distribute.mockReset().mockResolvedValue(null);
   allocate.mockReset().mockResolvedValue(null);
   invalidateHistory.mockReset().mockResolvedValue(undefined);
 });
@@ -146,4 +148,70 @@ it("keeps failed drafts editable and prevents dismissal or resubmission while sa
   expect(screen.getByDisplayValue("10")).toBeTruthy();
   click("Allocate");
   await waitFor(() => expect(invalidateHistory).toHaveBeenCalledOnce());
+});
+
+it("previews the parent's own available funding, shows each hop and submits the reviewed plan once", async () => {
+  const leaf = { ...trip, id: id("flights"), name: "Flights", parentId: trip.id, fundingMode: "automatic" as const };
+  allPipes = [{ ...root, spent: 1000 }, trip, leaf, other];
+  render(menu(root));
+  click("Pipe options");
+  click("Distribute available funding");
+  expect(screen.getByText(/60.00 available/)).toBeTruthy();
+  expect(screen.getByText(/40.00 remaining/)).toBeTruthy();
+  expect(screen.getByLabelText("Main to Trip, 20.00")).toBeTruthy();
+  expect(screen.getByLabelText("Trip to Flights, 20.00")).toBeTruthy();
+  expect(distribute).not.toHaveBeenCalled();
+  click("Distribute");
+  await waitFor(() => expect(invalidateHistory).toHaveBeenCalledOnce());
+  expect(distribute).toHaveBeenCalledWith({
+    pipeId: root.id,
+    movements: [
+      { from: root.id, to: trip.id, amountCents: 2000 },
+      { from: trip.id, to: leaf.id, amountCents: 2000 },
+    ],
+  });
+  expect(screen.queryByRole("button", { name: "Distribute" })).toBeNull();
+});
+
+it("hides distribution on leaves and disables submission when balances or deletion block it", () => {
+  const view = render(menu(trip));
+  click("Pipe options");
+  expect(screen.queryByRole("button", { name: "Distribute available funding" })).toBeNull();
+  view.rerender(menu(root));
+  click("Distribute available funding");
+  allPipes = [{ ...root, fed: trip.fed }, trip];
+  view.rerender(menu(root));
+  expect(screen.getByText(/no funding available/i)).toBeTruthy();
+  expect(button("Distribute").getAttribute("aria-disabled")).toBe("true");
+  allPipes = [root, { ...trip, fed: trip.capacity }];
+  view.rerender(menu(root));
+  expect(screen.getByText(/funding targets/i)).toBeTruthy();
+  allPipes = [root, { ...trip, deletionJobId: "job" as PipeModel["deletionJobId"] }];
+  view.rerender(menu(root));
+  expect(screen.getByRole("alert").textContent).toMatch(/deletion/i);
+  expect(button("Distribute").getAttribute("aria-disabled")).toBe("true");
+  expect(distribute).not.toHaveBeenCalled();
+});
+
+it("keeps distribution open while saving and refreshes the preview after a rejected request", async () => {
+  const pending = Promise.withResolvers<null>();
+  distribute.mockReturnValueOnce(pending.promise);
+  const view = render(menu(root));
+  click("Pipe options");
+  click("Distribute available funding");
+  click("Distribute");
+  fireEvent.click(screen.getByTestId("modal-backdrop"));
+  expect(button("Distribute").getAttribute("aria-busy")).toBe("true");
+  await act(async () => pending.reject(new Error("changed")));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(invalidateHistory).not.toHaveBeenCalled();
+  allPipes = [root, { ...trip, fed: 9000 }];
+  view.rerender(menu(root));
+  expect(screen.getByLabelText("Main to Trip, 10.00")).toBeTruthy();
+  click("Distribute");
+  await waitFor(() => expect(invalidateHistory).toHaveBeenCalledOnce());
+  expect(distribute).toHaveBeenLastCalledWith({
+    pipeId: root.id,
+    movements: [{ from: root.id, to: trip.id, amountCents: 1000 }],
+  });
 });
