@@ -42,6 +42,7 @@ export function createEventHistoryReader(client: ConvexReactClient, filters: His
           ...(filters.fromDate === undefined ? {} : { fromDate: filters.fromDate }),
           ...(filters.toDate === undefined ? {} : { toDate: filters.toDate }),
           ...(title ? { title } : {}),
+          ...(filters.allocations ? { allocations: filters.allocations } : {}),
         });
         if (cancelled) throw new Error("History read cancelled");
         done = page.isDone || !page.cursor || visited.has(page.cursor);

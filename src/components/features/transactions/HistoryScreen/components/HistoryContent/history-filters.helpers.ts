@@ -26,6 +26,7 @@ export function updateHistoryFilters(
     next.fromDate === previous.fromDate &&
     next.toDate === previous.toDate &&
     next.title === previous.title &&
+    next.allocations === previous.allocations &&
     next.pipeIds === previous.pipeIds
   ) {
     return state;

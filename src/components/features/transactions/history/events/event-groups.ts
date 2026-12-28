@@ -5,6 +5,7 @@ export type { HistoryEntry } from "./event-types";
 type FinancialEntry = Extract<HistoryEntry, { title: string }>;
 type LifecycleEntry = Extract<HistoryEntry, { type: "pipe_creation" | "pipe_deletion" }>;
 export type AllocationEntry = Extract<HistoryEntry, { type: "allocation" | "automatic_allocation" }>;
+type AutomaticMovement = Extract<AllocationEntry, { type: "automatic_allocation" }>;
 export type SettlementEntry = Extract<HistoryEntry, { type: "settlement" | "settlement_coverage" }>;
 
 /** Each stored perspective is self-contained, including on a mirror-only page. */
@@ -50,6 +51,7 @@ export type EventHistoryRow =
   | { kind: "operation"; id: Id<"events">; operation: FinancialOperation }
   | { kind: "lifecycle"; id: Id<"events">; event: LifecycleEntry }
   | { kind: "allocation"; id: Id<"events">; event: AllocationEntry }
+  | { kind: "reconciliation"; id: Id<"events">; movements: AutomaticMovement[]; latestDate: number; createdAt: number }
   | { kind: "settlement"; id: Id<"events">; event: SettlementEntry }
   | {
     kind: "group";
@@ -109,7 +111,7 @@ function groupKey(operation: FinancialOperation) {
 }
 
 function rowOrder(row: EventHistoryRow) {
-  if (row.kind === "group") return { date: row.latestDate, createdAt: row.createdAt };
+  if ("latestDate" in row) return { date: row.latestDate, createdAt: row.createdAt };
   const entry = row.kind === "operation" ? row.operation : row.event;
   return { date: entry.occurredAt, createdAt: entry.createdAt };
 }
@@ -143,7 +145,28 @@ export function groupHistoryEvents(
     else operations.set(entry.operationId, [entry]);
   }
 
-  for (const [id, event] of allocations) rows.push({ kind: "allocation", id, event });
+  const runs = new Map<Id<"events">, AutomaticMovement[]>();
+  for (const [id, event] of allocations) {
+    if (event.type === "allocation") {
+      rows.push({ kind: "allocation", id, event });
+      continue;
+    }
+    // A partial page can start mid-run, even when the first pair no longer exists.
+    const runId = event.reconciliationId ?? id;
+    const movements = runs.get(runId);
+    if (movements) movements.push(event);
+    else runs.set(runId, [event]);
+  }
+  for (const [id, movements] of runs) {
+    movements.sort((a, b) => a.sequence - b.sequence);
+    rows.push({
+      kind: "reconciliation",
+      id,
+      movements,
+      latestDate: movements[0].occurredAt,
+      createdAt: Math.max(...movements.map(event => event.createdAt)),
+    });
+  }
 
   const groups = new Map<string, FinancialOperation[]>();
   for (const members of operations.values()) {

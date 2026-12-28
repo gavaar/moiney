@@ -1,4 +1,4 @@
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { Icon, safeIconName } from "@ui/Icon";
 import { colors } from "@/lib/styles";
 import { formatAmount } from "@/lib/format";
@@ -7,16 +7,57 @@ import type { AllocationEntry } from "@features/transactions/history/events/even
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-export function AllocationHistoryRow({ event }: { event: AllocationEntry }) {
+function endpoints(event: AllocationEntry) {
   const target = { name: event.targetName, icon: event.targetIcon };
-  const [from, to] = event.amountCents < 0 ? [event, target] : [target, event];
+  return event.amountCents < 0 ? { from: event, to: target } : { from: target, to: event };
+}
+
+type ReconciliationProps = {
+  movements: readonly Extract<AllocationEntry, { type: "automatic_allocation" }>[];
+  expanded: boolean;
+  onToggle: () => void;
+};
+
+function ReconciliationRow({ movements, expanded, onToggle }: ReconciliationProps) {
+  const { from, to } = endpoints(movements[0]);
+  const date = dateFormatter.format(movements[0].occurredAt);
+  const count = `${movements.length} ${movements.length === 1 ? "movement" : "movements"}`;
+  const preview = `${from.name} → ${to.name}${movements.length > 1 ? " …" : ""}`;
+
+  return <View className="flex-row gap-1">
+    <HistoryEventMarker eventType="automatic_allocation" color={colors.secondary} />
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Automatic allocation, ${count}, ${preview}, ${date}`}
+      accessibilityState={{ expanded }}
+      aria-expanded={expanded}
+      onPress={onToggle}
+      className="flex-1 gap-1 rounded-2xl border border-secondary bg-secondaryMuted p-2">
+      <View className="flex-row items-center gap-1">
+        <Text className="flex-1 text-text text-sm font-bold">Automatic allocation</Text>
+        <Text className="text-muted text-xs">{count}</Text>
+        <Icon name={expanded ? "chevron-up" : "chevron-down"} size={14} color={colors.muted} />
+      </View>
+      <View className="flex-row items-center gap-2">
+        <Text numberOfLines={1} className="flex-1 text-muted text-xs">{preview}</Text>
+        <Text className="text-muted text-xs">{date}</Text>
+      </View>
+    </Pressable>
+  </View>;
+}
+
+export function AllocationHistoryRow(props: ReconciliationProps | { event: AllocationEntry }) {
+  if ("movements" in props) return <ReconciliationRow {...props} />;
+
+  const { event } = props;
+  const { from, to } = endpoints(event);
   const amount = formatAmount(Math.abs(event.amountCents));
   const date = dateFormatter.format(event.occurredAt);
   const description = event.type === "allocation" ? event.description : undefined;
   const label = [`Allocated ${amount} from ${from.name} to ${to.name}`, date, description].filter(Boolean).join(", ");
 
   return <View className="flex-row gap-1">
-    <HistoryEventMarker eventType={event.type} color={colors.secondary} />
+    {event.type === "allocation" && <HistoryEventMarker eventType={event.type} color={colors.secondary} />}
     <View accessible accessibilityLabel={label} className="flex-1 gap-1 rounded-2xl border border-text bg-secondaryMuted p-2">
       <View className="flex-row items-center gap-1">
         <Icon name={safeIconName(from.icon)} size={16} color={colors.muted} />

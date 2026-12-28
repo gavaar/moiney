@@ -20,10 +20,11 @@ export type MonthlyEventArchive = {
 function summarizeRows(rows: EventHistoryRow[]): EventArchiveSummary {
   const summary: EventArchiveSummary = { count: 0, spent: 0, oldestDate: null, latestDate: null };
   for (const row of rows) {
-    if (row.kind === 'settlement' || row.kind === 'allocation') {
-      summary.count++;
-      summary.oldestDate = Math.min(summary.oldestDate ?? row.event.occurredAt, row.event.occurredAt);
-      summary.latestDate = Math.max(summary.latestDate ?? row.event.occurredAt, row.event.occurredAt);
+    if (row.kind === 'settlement' || row.kind === 'allocation' || row.kind === 'reconciliation') {
+      const date = row.kind === 'reconciliation' ? row.latestDate : row.event.occurredAt;
+      summary.count += row.kind === 'reconciliation' ? row.movements.length : 1;
+      summary.oldestDate = Math.min(summary.oldestDate ?? date, date);
+      summary.latestDate = Math.max(summary.latestDate ?? date, date);
     }
 
     const operations = row.kind === 'group'
@@ -100,7 +101,7 @@ export function groupMonthlyEventHistory(
   }
 
   const order = (row: EventHistoryRow | MonthlyEventArchive) => {
-    if (row.kind === 'group' || row.kind === 'archive') return { date: row.latestDate, createdAt: row.createdAt };
+    if ('latestDate' in row) return { date: row.latestDate, createdAt: row.createdAt };
     const entry = row.kind === 'operation' ? row.operation : row.event;
     return { date: entry.occurredAt, createdAt: entry.createdAt };
   };

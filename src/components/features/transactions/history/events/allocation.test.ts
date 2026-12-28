@@ -7,10 +7,9 @@ import { getFrequentlyUsedEventSourcePipeIds } from "./event-usage";
 const source = "source" as Id<"pipes">;
 const destination = "destination" as Id<"pipes">;
 const operationId = "outgoing" as Id<"events">;
-const outgoing: Extract<HistoryEntry, { type: "allocation" }> = {
+const movement = {
   id: operationId,
   operationId,
-  type: "allocation",
   occurredAt: 10,
   createdAt: 10,
   pipeId: source,
@@ -20,10 +19,10 @@ const outgoing: Extract<HistoryEntry, { type: "allocation" }> = {
   targetName: "Trip",
   targetIcon: "airplane",
   amountCents: -1500,
-  description: "Summer",
 };
-const incoming = {
-  ...outgoing,
+const outgoing = { ...movement, type: "allocation" as const, description: "Summer" };
+const received = {
+  ...movement,
   id: "incoming" as Id<"events">,
   pipeId: destination,
   name: "Trip",
@@ -35,6 +34,8 @@ const incoming = {
 };
 
 describe("manual allocation history", () => {
+  const incoming = { ...received, type: "allocation" as const, description: "Summer" };
+
   it("counts either perspective once and keeps identical requests separate from title groups and usage", () => {
     const next = "second" as Id<"events">;
     const entries = [incoming, outgoing, { ...outgoing, id: next, operationId: next }];
@@ -70,6 +71,66 @@ describe("manual allocation history", () => {
           summary: { count: 1, spent: 0, oldestDate: 10, latestDate: 10 },
         },
       },
+    ]);
+  });
+});
+
+describe("automatic allocation history", () => {
+  const first: Extract<HistoryEntry, { type: "automatic_allocation" }> = {
+    ...movement, type: "automatic_allocation", sequence: 0,
+  };
+  const mirror = { ...received, type: first.type, sequence: 0 };
+  const nextId = "next" as Id<"events">;
+  const next = {
+    ...first,
+    id: nextId,
+    operationId: nextId,
+    reconciliationId: operationId,
+    sequence: 1,
+    createdAt: 12,
+    pipeId: destination,
+    name: "Trip",
+    targetPipeId: "flights" as Id<"pipes">,
+    targetName: "Flights",
+  };
+
+  it("orders unique movements by sequence, separating runs at the same time and keeping the group ID on partial pages", () => {
+    const otherId = "separate" as Id<"events">;
+    const other = { ...first, id: otherId, operationId: otherId, createdAt: 11 };
+    const entries = [next, mirror, other, first, next];
+    expect(groupHistoryEvents(entries)).toMatchObject([
+      { kind: "reconciliation", id: operationId, movements: [first, next] },
+      { kind: "reconciliation", id: otherId, movements: [other] },
+    ]);
+    expect(groupHistoryEvents(entries, [next.targetPipeId])).toMatchObject([{ kind: "reconciliation", id: operationId, movements: [next] }]);
+    expect(getFrequentlyUsedEventSourcePipeIds(entries)).toEqual([]);
+  });
+
+  it("counts loaded movements once in the deleted pipe's archive and preserves the surviving perspective", () => {
+    const deleted = "deletion" as Id<"events">;
+    const rows = groupMonthlyEventHistory([next, mirror, first], [
+      {
+        id: deleted,
+        operationId: deleted,
+        type: "pipe_deletion",
+        pipeId: destination,
+        pipeType: "pipe",
+        name: "Trip",
+        icon: "airplane",
+        ancestorIds: [],
+        occurredAt: 20,
+        createdAt: 20,
+      },
+    ]);
+    expect(rows).toMatchObject([
+      {
+        kind: "archive",
+        expansion: {
+          summary: { count: 2, spent: 0, oldestDate: 10, latestDate: 10 },
+          rows: [{ kind: "reconciliation", id: operationId, movements: [mirror, next] }],
+        },
+      },
+      { kind: "reconciliation", id: operationId, movements: [first] },
     ]);
   });
 });

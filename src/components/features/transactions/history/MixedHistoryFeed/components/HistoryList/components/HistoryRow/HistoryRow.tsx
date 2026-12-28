@@ -36,6 +36,9 @@ export const HistoryRow = memo(function HistoryRow({ item, expanded, pipesById, 
     />;
   }
   const row = item.row;
+  if (row.kind === "reconciliation") {
+    return <AllocationHistoryRow movements={row.movements} expanded={expanded} onToggle={() => onToggle(item.key)} />;
+  }
   if (row.kind === "allocation") return <AllocationHistoryRow event={row.event} />;
   if (row.kind === "settlement") {
     const pipe = pipesById?.[row.event.pipeId];

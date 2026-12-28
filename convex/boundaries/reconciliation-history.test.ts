@@ -131,3 +131,25 @@ it("keeps independent roots separate in account-wide reconciliation", async () =
   expect(separate).toMatchObject({ amountCents: 80, sequence: 0 });
   expect(separate.operationId).not.toBe(first.operationId);
 });
+
+it("filters allocation activity within each stored page, combining mode, endpoint, text and date", async () => {
+  const { auth, root, leaf, feed } = await setup();
+  vi.setSystemTime(now + 1000);
+  await feed(60);
+  await auth.mutation(api.pipes.allocateFunding, { from: leaf, to: root, amountCents: 20, description: "Return" });
+  const scope = { pipeId: leaf, fromDate: now, toDate: now + 1000 };
+  const page = await auth.query(api.events.list, { ...scope, allocations: "all" });
+  expect(page.events.map(entry => entry.type)).toEqual(["automatic_allocation", "allocation", "automatic_allocation"]);
+  const automatic = await auth.query(api.events.list, { ...scope, allocations: "automatic", title: "TRAVEL" });
+  expect(automatic.events).toMatchObject([
+    { type: "automatic_allocation", amountCents: 20 },
+    { type: "automatic_allocation", amountCents: 60 },
+  ]);
+  const first = await auth.query(api.events.list, { ...scope, allocations: "manual", limit: 1 });
+  expect(first).toMatchObject({ events: [], isDone: false });
+  const second = await auth.query(api.events.list, {
+    ...scope, allocations: "manual", cursor: first.cursor!, limit: 1, title: "return",
+  });
+  expect(second.events).toMatchObject([{ type: "allocation", amountCents: -20 }]);
+  expect((await auth.query(api.events.list, { ...scope, allocations: "automatic", title: "return" })).events).toEqual([]);
+});

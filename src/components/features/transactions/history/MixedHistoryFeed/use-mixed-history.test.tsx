@@ -41,6 +41,35 @@ describe("loaded event History", () => {
     mocks.appendEventHistory.mockReset().mockResolvedValue(undefined);
   });
 
+  it("pages past empty allocation matches without reading or overwriting the unfiltered snapshot", async () => {
+    mocks.eventHistory = { ...mocks.eventHistory, complete: true, entries: [expense()] };
+    const manual: HistoryEntry = {
+      id: "move" as Id<"events">,
+      operationId: "move" as Id<"events">,
+      type: "allocation",
+      pipeId: pipe("source"),
+      targetPipeId: pipe("destination"),
+      name: "Travel",
+      targetName: "Hotel",
+      icon: "wallet",
+      targetIcon: "bed",
+      amountCents: -100,
+      occurredAt: 100,
+      createdAt: 100,
+    };
+    mocks.query.mockImplementation(async (ref, args) => {
+      if (getFunctionName(ref) === "events:deletedPipes") return respond(ref);
+      if (args.allocations !== "manual") return respond(ref);
+      return args.cursor ? { events: [manual], cursor: null, isDone: true } : { events: [], cursor: "older", isDone: false };
+    });
+    const { result } = renderHook(() => useMixedHistory({ allocations: "manual" }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.entries).toEqual([manual]);
+    expect(result.current.hasMore).toBe(false);
+    expect(mocks.mergeEventHead).not.toHaveBeenCalled();
+    expect(mocks.appendEventHistory).not.toHaveBeenCalled();
+  });
+
   it("continues through unknown-only and empty advancing pages to recognized history", async () => {
     const future: HistoryEntry = JSON.parse(JSON.stringify({
       id: "future", operationId: "future", pipeId: "source", createdAt: 2000, occurredAt: 2000, type: "future_event",

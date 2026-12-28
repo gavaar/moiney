@@ -39,11 +39,13 @@ export function useHistoryFilters(monthStart: number) {
     activeFilters: state.applied ?? defaultFilters,
     controls: {
       title: titleDraft ?? "",
+      allocations: draft.allocations,
       pipeIds: draft.pipeIds ?? [],
       fromDate: draft.fromDate === undefined ? null : new Date(draft.fromDate),
       toDate: draft.toDate === undefined ? null : new Date(draft.toDate),
       dateError: hasInvertedDates(draft) ? INVERTED_DATE_RANGE_MESSAGE : null,
       setTitle: setTitleDraft,
+      setAllocations: (allocations: HistoryFilters["allocations"]) => update({ allocations }),
       setPipes: (ids: Id<"pipes">[]) => update({ pipeIds: ids.length ? ids : undefined }),
       setFromDate: (day: Date) => update({ fromDate: utcDayBoundary(day, "start") }),
       setToDate: (day: Date) => update({ toDate: utcDayBoundary(day, "end") }),

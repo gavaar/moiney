@@ -8,18 +8,27 @@ export type HistoryRowItem = { key: string; depth: number; branch: TreeBranchPat
   { kind: "event"; row: EventHistoryRow }
 );
 type RowNode = { item: HistoryRowItem; children?: RowNode[] };
-const rowDate = (row: EventHistoryRow | MonthlyEventArchive) => row.kind === "group" || row.kind === "archive" ? row.latestDate : row.kind === "operation" ? row.operation.occurredAt : row.event.occurredAt;
+const rowDate = (row: EventHistoryRow | MonthlyEventArchive) => "latestDate" in row ? row.latestDate : row.kind === "operation" ? row.operation.occurredAt : row.event.occurredAt;
 
 /** Prepare row identities once per data change; expansion only selects existing rows. */
 export function prepareHistoryRows(history: readonly (EventHistoryRow | MonthlyEventArchive)[]) {
   const eventNode = (row: EventHistoryRow, prefix: string, branch: TreeBranchPath): RowNode => {
     const key = `${prefix}${row.id}`;
-    return {
-      item: { kind: "event", key, depth: branch.length, branch, row },
-      children: row.kind === "group" ? row.operations.map((operation, index) => ({
-        item: { kind: "event", key: `${key}:${operation.id}`, depth: branch.length + 1, branch: [...branch, index < row.operations.length - 1], row: { kind: "operation", id: operation.id, operation } },
-      })) : undefined,
+    const item: HistoryRowItem = { kind: "event", key, depth: branch.length, branch, row };
+    function child(member: EventHistoryRow, index: number, count: number) {
+      return eventNode(member, `${key}:`, [...branch, index < count - 1]);
+    }
+    if (row.kind === "group") return {
+      item,
+      children: row.operations.map((operation, index) =>
+        child({ kind: "operation", id: operation.id, operation }, index, row.operations.length)),
     };
+    if (row.kind === "reconciliation") return {
+      item,
+      children: row.movements.map((event, index) =>
+        child({ kind: "allocation", id: event.operationId, event }, index, row.movements.length)),
+    };
+    return { item };
   };
   const roots: RowNode[] = [];
   let currentMonth: string | undefined;

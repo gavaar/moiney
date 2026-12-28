@@ -106,6 +106,13 @@ order. The first movement's `operationId` identifies the group. Later movements
 store it as `reconciliationId`. Group by `reconciliationId ?? operationId`
 without fetching the first pair, which can be outside the page or deleted.
 
+History and Latest show each run collapsed by default, including runs with
+only one visible movement. The preview shows the first loaded movement and
+the count of distinct movements in scope. Adding amounts across hops would
+count the same funding multiple times. Expansion shows each source, destination
+and amount in sequence and stays open as earlier movements load. Timestamps
+alone cannot identify the triggering operation.
+
 ### Settlement Outcomes
 
 Manual execution always records a settlement, including when balances stay
@@ -263,7 +270,9 @@ The mounted loader reuses deletion metadata across selections, invalidating it o
 account changes, pipe catalog changes, local mutations, or explicit refresh.
 
 `events:list` pages the same global or single-pipe indexed stream, with inclusive
-date bounds and a page size of 1–100 (default 30). Text matching is case-insensitive
+date bounds and a page size of 1–100 (default 30). The optional `allocations`
+filter restricts the page to both kinds (`all`), `manual` or `automatic`.
+Omitting it includes all activity. Text matching is case-insensitive
 against financial titles, retained lifecycle or settlement names, and either
 endpoint name or description for allocations. Matching stays within the stored
 page. Empty matching pages can have a continuation
@@ -299,8 +308,9 @@ operations can appear in multiple deleted-pipe archives and in ordinary history
 for surviving own-pipe perspectives. Those overlapping archive totals are not
 global totals.
 
-Archive counts and date bounds include matching financial operations, allocations
-and settlements once per pipe. Any of these can expand an archive. Spent is net
+Archive counts and date bounds include matching financial operations, allocation
+movements and settlements once per pipe. Automatic movements retain their
+grouping inside each archive. Any of these can expand an archive. Spent is net
 logical expense spending, including payer-visible expenses/refunds with their
 logical sign. Feeds, transfers, allocations, settlements and lifecycle entries
 contribute zero.

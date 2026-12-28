@@ -22,11 +22,12 @@ shipped transaction-only keys are removed per account during hydration; existing
 event snapshots keep their storage location.
 
 History filters apply to complete server history, not just the snapshot. They
-may combine an inclusive date range, [case-insensitive text search](events.md#retrieval)
+may combine an inclusive date range, [text and allocation filters](events.md#retrieval)
 and exact pipe involvement across all [D003 roles](transactions.md#d003-transaction-involvement)
-and either allocation endpoint.
+and either allocation endpoint. Activity defaults to all history and can show
+all allocations, manual allocations or automatic allocations.
 Filtered pages use bounded server reads and Convex query caching but are not
-persisted snapshot scopes. Date selections update History immediately, pipe
+persisted snapshot scopes. Date and activity selections update History immediately, pipe
 selections update when the picker closes, and title edits update after 1,000 ms
 without typing. An inverted date range keeps the last valid results visible
 until corrected. History initially applies a From date of the first day of the
