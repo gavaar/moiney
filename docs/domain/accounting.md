@@ -49,6 +49,13 @@ Switching to manual preserves current funding. Switching to automatic
 immediately reconciles using the saved settings. Both modes keep the complete
 hierarchy for subtree totals, settlement, inheritance and deletion freezes.
 
+A manual loan starts with zero `fed`. Its negative capacity sets the borrowing
+limit. Changing the limit alone leaves the balance intact, even when the new
+limit is below the outstanding debt. Borrow by [allocating](#manual-allocation)
+from the loan. For example, allocating 100 from an unused loan with capacity
+−1,000 leaves its `fed` at −100. Switching that loan to automatic funding draws
+the remaining 900 and passes it to the owner.
+
 ### Manual allocation
 
 An allocation moves a positive whole-cent amount between two distinct pipes

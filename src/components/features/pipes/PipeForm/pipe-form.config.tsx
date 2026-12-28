@@ -14,6 +14,17 @@ function pipeOption(item: { name: string; icon: string }, state?: TreeItemState)
   return <PipeTreeItem pipe={item} state={state} />;
 }
 
+function fundingDescription(automatic: boolean, loan: boolean) {
+  if (loan) {
+    return automatic
+      ? "Automatic funding draws credit up to the limit and can borrow again after a repayment."
+      : "Setting the limit leaves funding unchanged. Allocate funding from this pipe to borrow.";
+  }
+  return automatic
+    ? "Take available funds from the owner up to capacity and return any excess."
+    : "This pipe won’t automatically take funds from its owner or return excess funds.";
+}
+
 export function buildPipeForm({ pipes, catalog, disabled, loading, draft, now, policy, typePickerInitiallyExpanded }: {
   pipes: readonly PipeModel[]; catalog: readonly PipeModel[]; disabled: boolean; loading: boolean; draft: PipeDraft; now: number;
   policy: PipeFormPolicy;
@@ -78,11 +89,7 @@ export function buildPipeForm({ pipes, catalog, disabled, loading, draft, now, p
           { label: "Automatic funding", icon: "flash-outline" },
         ],
       },
-      {
-        description: draft.automaticFunding
-          ? "Take available funds from the owner up to capacity and return any excess. Negative capacity draws credit automatically."
-          : "This pipe won’t automatically take funds from its owner or return excess funds.",
-      },
+      { description: fundingDescription(draft.automaticFunding, policy.accountingEditable && capacity < 0) },
     ),
     contributed: input("contributed",
       { type: "decimal", label: "Contributed amount", placeholder: "0.00", validator: validateOpeningMoney },

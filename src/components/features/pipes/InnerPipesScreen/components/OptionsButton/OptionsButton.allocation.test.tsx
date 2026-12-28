@@ -215,3 +215,24 @@ it("keeps distribution open while saving and refreshes the preview after a rejec
     movements: [{ from: root.id, to: trip.id, amountCents: 1000 }],
   });
 });
+
+it("shows the source limit while borrowing and allows an acknowledged over-limit allocation", async () => {
+  const card = { ...trip, name: "Card", capacity: -100000, fed: -90000 };
+  allPipes = [{ ...root, capacity: card.capacity, fed: 0 }, card];
+  open(card);
+  click("Swap pipes");
+  expect(screen.getByText(/Borrowing limit 1,000.00/)).toBeTruthy();
+  fill("Amount", "100");
+  expect(screen.getByText(/-900.00 → -1,000.00.*Borrowing limit 1,000.00/)).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toMatch(/0.00 available/);
+  fireEvent.click(screen.getByRole("checkbox", { name: "I understand" }));
+  expect(button("Allocate").getAttribute("aria-disabled")).not.toBe("true");
+
+  fill("Amount", "100.01");
+  expect(screen.getByText(/exceed the borrowing limit for Card by 0.01/)).toBeTruthy();
+  expect(button("Allocate").getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(screen.getByRole("checkbox", { name: "I understand" }));
+  click("Allocate");
+  await waitFor(() => expect(invalidateHistory).toHaveBeenCalledOnce());
+  expect(allocate).toHaveBeenCalledWith({ from: card.id, to: root.id, amountCents: 10001 });
+});

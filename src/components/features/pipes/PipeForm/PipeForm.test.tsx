@@ -52,10 +52,33 @@ describe("unified pipe creation", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Card" } });
     fireEvent.change(screen.getByLabelText("Starting capacity?"), { target: { value: "-100" } });
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/allocate funding from this pipe to borrow/i)).toBeTruthy();
     fireEvent.click(funding("Automatic"));
     expect(screen.getByRole("alert").textContent).toMatch(/100.00 to the owner.*100.00 in debt/i);
+    expect(screen.getByText(/borrow again after a repayment/i)).toBeTruthy();
     fireEvent.click(funding("Manual"));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("previews additional borrowing when editing an automatic limit and clears it in manual mode", async () => {
+    const card: PipeModel = {
+      ...root,
+      id: "card" as Id<"pipes">,
+      parentId: rootId,
+      name: "Card",
+      capacity: -10000,
+      fed: -10000,
+      fundingMode: "automatic",
+    };
+    allPipes = [{ ...root, capacity: card.capacity }, card];
+    render(<OptionListHost><PipeForm mode="edit" pipe={card} initialStep={0} onClose={vi.fn()} /></OptionListHost>);
+    expect(screen.getByRole("button", { name: "Change Capacity sign, currently negative" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Capacity"), { target: { value: "150" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/50.00 to the owner.*150.00 in debt/i);
+    fireEvent.click(funding("Manual"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    choose("Submit");
+    await waitFor(() => expect(updatePipe).toHaveBeenCalledWith({ pipeId: card.id, capacity: -15000, fundingMode: "manual" }));
   });
 
   it("includes accrued capacity in the funding preview for a backdated schedule", () => {

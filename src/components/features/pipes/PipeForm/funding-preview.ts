@@ -1,4 +1,4 @@
-import { computePipeTree, recalculatePipes, type FundingMode } from "@domain/pipes";
+import { computePipeTree, pipeFundingMode, recalculatePipes, type FundingMode } from "@domain/pipes";
 import { buildPipeRulePatch } from "@domain/pipes/rules";
 import { ownBalances } from "@features/pipes/data/ownBalances";
 import type { PipeModel } from "@features/pipes/data/pipes";
@@ -15,10 +15,18 @@ type FundingPipe = {
 };
 
 export function automaticFundingWarning(command: PipeCommand, catalog: readonly PipeModel[], now: number) {
-  if (command.type === "addFeed" || command.args.fundingMode !== "automatic") return;
+  if (command.type === "addFeed") return;
+  let before = 0;
+  if (command.type === "update") {
+    const { pipeId, fundingMode, capacity, priority, ruleConfig } = command.args;
+    if (!fundingMode && capacity === undefined && priority === undefined && !ruleConfig) return;
+    const saved = catalog.find(pipe => pipe.id === pipeId);
+    if (!saved || (fundingMode ?? pipeFundingMode(saved)) !== "automatic") return;
+    before = saved.fed;
+  } else if (command.args.fundingMode !== "automatic") return;
+
   const pipes: Map<string, FundingPipe> = ownBalances(catalog);
   let target: FundingPipe;
-  let before = 0;
   if (command.type === "addPipe") {
     const { parentId, priority, capacity } = command.args;
     const owner = pipes.get(parentId);
@@ -28,14 +36,10 @@ export function automaticFundingWarning(command: PipeCommand, catalog: readonly 
     pipes.set(target._id, target);
   } else {
     const { pipeId, priority, capacity } = command.args;
-    const current = pipes.get(pipeId);
-    const saved = catalog.find(pipe => pipe.id === pipeId);
-    if (!current || !saved) return;
-    before = saved.fed;
-    target = current;
+    target = pipes.get(pipeId)!;
     target.fundingMode = "automatic";
-    target.priority = priority ?? current.priority;
-    target.capacity = capacity ?? current.capacity;
+    target.priority = priority ?? target.priority;
+    target.capacity = capacity ?? target.capacity;
   }
 
   const { ruleConfig } = command.args;

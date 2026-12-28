@@ -194,9 +194,11 @@ the picker without advancing. Existing inner editors start on the second page; r
 shortcuts start on the collapsed type overview with a read-only owner and no feed
 choices. Parents and roots have details-only editors. All inner pipes, including
 parents, can edit priority and [funding mode](domain/accounting.md#funding-mode)
-independently of settlement. Roots have neither control. When enabling automatic
-funding would move money, a non-blocking preview shows the estimated change
-near Submit. It uses the proposed settings and current catalog balances.
+independently of settlement. Roots have neither control. When enabling or editing
+automatic funding would move money, a non-blocking preview shows the estimated
+change near Submit. It uses the proposed settings and current catalog balances.
+For loans the funding control explains manual borrowing and the risk of
+automatically drawing credit again after repayment.
 
 Mode, step, and type changes preserve session drafts; only the active type is
 validated and submitted. Explicit local edits, including inactive type options,
@@ -223,8 +225,9 @@ within the selected tree. A root starts as the source. An inner pipe starts as
 the destination with its owner as the source. Users can change either endpoint
 or swap them. Only the amount and two distinct pipes are required.
 
-The preview shows each endpoint's own funding and includes the subtree total
-when it differs. One acknowledgement covers all warnings about available
+The preview shows each endpoint's own funding, its target or borrowing limit
+when set, and the subtree total when it differs from own funding.
+One acknowledgement covers all warnings about available
 funding, capacity and automatic redistribution. Changing the requested move
 or its projected consequences resets that acknowledgement. Editing the
 optional description leaves it intact.

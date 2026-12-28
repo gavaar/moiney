@@ -40,6 +40,57 @@ it("only accepts external funding at a root", async () => {
   expect(await read(root)).toMatchObject({ fed: 300, contributedFed: 250 });
 });
 
+it("keeps a manual credit limit independent of the amount borrowed, even after lowering it", async () => {
+  const { auth, root, sibling, read } = await setup();
+  const card = await auth.mutation(api.pipes.addPipe, {
+    parentId: root, name: "Card", icon: "card", priority: 1, capacity: -100_000,
+  });
+  const allocations = async () => (await auth.query(api.events.list, { pipeId: card, allocations: "all" })).events;
+  expect(await read(card)).toMatchObject({ fundingMode: "manual", capacity: -100_000, fed: 0, spent: 0 });
+  expect(await allocations()).toEqual([]);
+
+  const borrow = (amountCents: number) => auth.mutation(api.pipes.allocateFunding, { from: card, to: sibling, amountCents });
+  await borrow(10_000);
+  expect(await read(card)).toMatchObject({ capacity: -100_000, fed: -10_000, spent: 0 });
+  expect(await read(sibling)).toMatchObject({ fed: 10_000, spent: 0 });
+  for (const capacity of [-120_000, -5_000, -10_000]) {
+    await auth.mutation(api.pipes.updatePipe, { pipeId: card, capacity });
+    expect(await read(card)).toMatchObject({ capacity, fed: -10_000, spent: 0 });
+  }
+  expect(await allocations()).toMatchObject([{ type: "allocation", amountCents: -10_000 }]);
+
+  await borrow(1);
+  expect(await read(card)).toMatchObject({ capacity: -10_000, fed: -10_001, spent: 0 });
+  expect(await read(sibling)).toMatchObject({ fed: 10_001, spent: 0 });
+  expect(await read(root)).toMatchObject({ fed: 200, contributedFed: 150 });
+  const catalog = await auth.query(api.pipes.getPipes, {});
+  expect(catalog.find(pipe => pipe._id === root)).toMatchObject({ fed: 200, spent: 0 });
+  expect(await allocations()).toMatchObject([
+    { type: "allocation", amountCents: -1 }, { type: "allocation", amountCents: -10_000 },
+  ]);
+});
+
+it("draws only the unused credit on automatic opt-in and keeps the balance on opt-out", async () => {
+  const { auth, root, read } = await setup();
+  const card = await auth.mutation(api.pipes.addPipe, {
+    parentId: root, name: "Card", icon: "card", priority: 1, capacity: -100_000,
+  });
+  await auth.mutation(api.pipes.allocateFunding, { from: card, to: root, amountCents: 10_000 });
+  await auth.mutation(api.pipes.updatePipe, { pipeId: card, fundingMode: "automatic" });
+  expect(await read(card)).toMatchObject({ fed: -100_000, spent: 0 });
+  await auth.mutation(api.pipes.updatePipe, { pipeId: card, capacity: -110_000 });
+  expect(await read(card)).toMatchObject({ fed: -110_000, spent: 0 });
+  await auth.mutation(api.pipes.updatePipe, { pipeId: card, fundingMode: "manual", capacity: -150_000 });
+  expect(await read(card)).toMatchObject({ fed: -110_000, capacity: -150_000, fundingMode: "manual" });
+  expect(await read(root)).toMatchObject({ fed: 110_200, contributedFed: 150 });
+  const history = await auth.query(api.events.list, { pipeId: card, allocations: "all" });
+  expect(history.events).toMatchObject([
+    { type: "automatic_allocation", amountCents: -10_000 },
+    { type: "automatic_allocation", amountCents: -90_000 },
+    { type: "allocation", amountCents: -10_000 },
+  ]);
+});
+
 it("moves own funding between a boiler, intermediate pipes and leaves without spending or settling", async () => {
   const { t, auth, root, parent, leaf, sibling, read } = await setup();
   await t.run(async ctx => {

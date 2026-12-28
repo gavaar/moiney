@@ -23,17 +23,13 @@ type Endpoint = AllocationTree[number];
 function funding(endpoint: Endpoint, after?: { own: number; total: number }) {
   const balance = (before: number, after?: number) =>
     after === undefined || before === after ? formatAmount(before) : `${formatAmount(before)} → ${formatAmount(after)}`;
-  const own = `Own funding ${balance(endpoint.fed, after?.own)}`;
-  return endpoint.fed === endpoint.pipe.fed && after?.own === after?.total
-    ? own
-    : `${own} · Total ${balance(endpoint.pipe.fed, after?.total)}`;
-}
-
-function target(endpoint: Endpoint) {
-  if (endpoint.capacity === 0) return "";
-  return endpoint.capacity > 0
-    ? ` · Target ${formatAmount(endpoint.capacity)}`
-    : ` · Borrowing limit ${formatAmount(-endpoint.capacity)}`;
+  const details = [`Own funding ${balance(endpoint.fed, after?.own)}`];
+  if (endpoint.fed !== endpoint.pipe.fed || after?.own !== after?.total) {
+    details.push(`Total ${balance(endpoint.pipe.fed, after?.total)}`);
+  }
+  if (endpoint.capacity > 0) details.push(`Target ${formatAmount(endpoint.capacity)}`);
+  if (endpoint.capacity < 0) details.push(`Borrowing limit ${formatAmount(-endpoint.capacity)}`);
+  return details.join(" · ");
 }
 
 export function previewAllocation(tree: AllocationTree, from: string | null, to: string | null, amount: string): Preview {
@@ -44,7 +40,7 @@ export function previewAllocation(tree: AllocationTree, from: string | null, to:
   try {
     available = source ? availableFunding(source) : 0;
     if (source) current.from = `${funding(source)} · ${formatAmount(available)} available`;
-    if (destination) current.to = funding(destination) + target(destination);
+    if (destination) current.to = funding(destination);
   } catch {
     return { ...current, error: "These balances are too large to allocate safely." };
   }
@@ -89,7 +85,7 @@ export function previewAllocation(tree: AllocationTree, from: string | null, to:
   return {
     command,
     from: funding(source, outcome.from),
-    to: funding(destination, outcome.to) + target(destination),
+    to: funding(destination, outcome.to),
     warnings,
   };
 }
