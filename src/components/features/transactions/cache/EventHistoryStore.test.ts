@@ -17,6 +17,40 @@ function storage(): EventHistoryStorage & { values: Map<string, string> } {
 }
 
 describe("event History snapshots", () => {
+  it("hydrates later automatic movements without the first pair and rejects corrupt group identity", async () => {
+    const disk = storage();
+    const store = new EventHistoryStore("alice", disk);
+    const incoming: HistoryEntry = {
+      id: "incoming" as Id<"events">,
+      operationId: "outgoing" as Id<"events">,
+      type: "automatic_allocation",
+      sequence: 1,
+      reconciliationId: "first" as Id<"events">,
+      pipeId: "trip" as Id<"pipes">,
+      name: "Trip",
+      icon: "airplane",
+      amountCents: 1500,
+      targetPipeId: "home" as Id<"pipes">,
+      targetName: "Home",
+      targetIcon: "home",
+      createdAt: 10,
+      occurredAt: 10,
+    };
+    await store.mergeHead([incoming], false, 1);
+    const hydrated = new EventHistoryStore("alice", disk);
+    await hydrated.hydrate();
+    expect(hydrated.read().entries).toEqual([incoming]);
+    const valid = disk.values.get("event-history:alice")!;
+    for (const patch of [{ sequence: 0 }, { sequence: "1" }, { reconciliationId: null }, { reconciliationId: "outgoing" }]) {
+      const corrupted = JSON.parse(valid);
+      Object.assign(corrupted.entries[0].entry, patch);
+      disk.values.set("event-history:alice", JSON.stringify(corrupted));
+      const malformed = new EventHistoryStore("alice", disk);
+      await malformed.hydrate();
+      expect(malformed.read().complete).toBe(false);
+    }
+  });
+
   it("hydrates a lone incoming allocation and rejects invalid direction or snapshots", async () => {
     const disk = storage();
     const store = new EventHistoryStore("alice", disk);

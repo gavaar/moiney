@@ -2,7 +2,8 @@ import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import { deletionParentPatch, matchesDeletionBalance, planPipeDeletion } from "./plan";
 import { accountingTree, loadAccountPipes } from "../snapshot";
-import { recalculatePipes } from "../../../../domain/pipes";
+import { recordReconciliation } from "../../events/allocation";
+import { reconcileFunding } from "../../../../domain/pipes";
 import type { DeletionPhase, DeletionStartResult } from "./contracts";
 import { ensureLivePipeCreationHistory } from "../../pipeHistory";
 import { processEventDeletionPage, hasRetainedArchiveActivity } from "./eventTraversal";
@@ -175,7 +176,7 @@ export async function processPipeDeletionOperation(
       }
     }
     const affected = parent ? accountingTree(remainingPipes, parent) : [];
-    const reconciled = recalculatePipes(affected.map(pipe =>
+    const { updates, movements } = reconcileFunding(affected.map(pipe =>
       pipe._id === parent?._id ? { ...pipe, ...parentPatch } : pipe,
     ));
 
@@ -190,7 +191,8 @@ export async function processPipeDeletionOperation(
       }
       await ctx.db.delete("pipes", pipeId);
     }
-    for (const update of reconciled) {
+    await recordReconciliation(ctx, affected, movements, deletedAt);
+    for (const update of updates) {
       if (update._id === parent?._id) {
         await ctx.db.patch("pipes", update._id, { ...parentPatch, fed: update.fed });
       } else if (byId.get(update._id)?.fed !== update.fed) {

@@ -42,7 +42,8 @@ Automatic reconciliation follows only links with automatic funding. A manual
 pipe and its descendants contribute neither demand nor excess to its parent.
 The manual pipe acts as a local root for its own automatic children, including
 priority ordering and the distribution of deficits. A negative capacity draws
-credit automatically only across an automatic link.
+credit automatically only across an automatic link. Each movement appears in
+[automatic allocation history](events.md#automatic-allocations).
 
 Switching to manual preserves current funding. Switching to automatic
 immediately reconciles using the saved settings. Both modes keep the complete
@@ -254,9 +255,9 @@ The contribution boundary accepts an optional exact current balance. Omitted,
 a positive contribution is added to the latest current balance. Supplied, it
 sets the aggregate tree balance to that value while the positive contribution
 still increases principal. Zero contribution is valid only with a changed exact
-current balance and creates no transaction history. Current corrections are not
-recorded separately. Aggregate corrections account for descendant liquidity
-before reconciliation so they do not create money.
+current balance. A current-only correction creates no transaction. Any resulting
+automatic allocations still appear in history. Aggregate corrections account
+for descendant liquidity before reconciliation so they do not create money.
 
 Growth is `(fed - contributedFed) / contributedFed * 100`: zero and positive
 growth are blue, negative growth is red, and growth is unavailable when

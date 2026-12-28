@@ -158,13 +158,13 @@ describe("Convex boundaries: transactions, transfers, and history", () => {
       return { userId, boilerId };
     });
 
-    await contributeAndReadOperation(t, t.withIdentity({ subject: userId }), {
+    expect(await t.withIdentity({ subject: userId }).mutation(api.financialOperations.contributeToBoiler, {
       pipeId: boilerId,
       title: "Correction",
       value: 0,
       currentFed: 5000,
       date: 3000,
-    });
+    })).toBe(true);
 
     const pipes = await t.run((ctx) => ctx.db.query("pipes").collect());
     expect(pipes.reduce((total, pipe) => total + pipe.fed, 0)).toBe(5000);

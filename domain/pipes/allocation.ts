@@ -1,5 +1,5 @@
 import { assertSafeAmount, MAX_AMOUNT } from "../money";
-import { buildChildrenMap, computePipeTree, findAccountingTree, recalculatePipes, type FundingMode } from "./pipes";
+import { buildChildrenMap, computePipeTree, findAccountingTree, reconcileFunding, type FundingMode } from "./pipes";
 
 type AllocationPipe<Id extends string> = {
   _id: Id;
@@ -33,7 +33,7 @@ function resolveAllocation<Id extends string>(
     if (pipe._id === to) return { ...pipe, fed: assertSafeAmount(fed + amountCents) };
     return pipe;
   });
-  const updates = recalculatePipes(moved);
+  const { updates, movements } = reconcileFunding(moved);
   const finalFed = new Map(updates.map(update => [update._id, assertSafeAmount(update.fed)]));
   const changes: typeof updates = [];
   let net = 0n;
@@ -55,7 +55,7 @@ function resolveAllocation<Id extends string>(
     return total;
   }
   checkedTotal(tree[0]._id);
-  return { changes, moved, finalFed };
+  return { changes, moved, finalFed, movements };
 }
 
 export function planFundingAllocation<Id extends string>(
@@ -63,7 +63,7 @@ export function planFundingAllocation<Id extends string>(
   command: FundingAllocation<Id>,
 ) {
   const result = resolveAllocation(pipes, command);
-  return result.error ? result : { changes: result.changes };
+  return result.error ? result : { changes: result.changes, movements: result.movements };
 }
 
 /** Target warnings describe the request. Funding projections include automatic redistribution. */

@@ -293,7 +293,10 @@ export function computePipeTree<TPipeId extends string>(
   return computed;
 }
 
+export type FundingMovement<Id extends string> = { from: Id; to: Id; amountCents: number };
+
 type ReconciliationState<TPipeId extends string> = {
+  movements: FundingMovement<TPipeId>[];
   childrenByParent: Map<
     TPipeId,
     { _id: TPipeId; priority: number; capacity?: number }[]
@@ -314,6 +317,9 @@ function collectExcess<TPipeId extends string>(
 
   for (const child of children) {
     const childResult = collectExcess(child._id, state, false);
+    if (childResult.excess > 0) {
+      state.movements.push({ from: child._id, to: nodeId, amountCents: assertSafeAmount(childResult.excess) });
+    }
     nodeFed += childResult.excess;
     descendantsFed += childResult.retainedFed;
   }
@@ -359,7 +365,12 @@ function distributeFed<TPipeId extends string>(
 
     let totalAllocated = 0;
     for (const allocation of allocations) {
+      if (allocation.amount === 0) continue;
       const child = childById.get(allocation.childId)!;
+      const amount = assertSafeAmount(allocation.amount);
+      state.movements.push(amount > 0
+        ? { from: nodeId, to: child.id, amountCents: amount }
+        : { from: child.id, to: nodeId, amountCents: -amount });
       state.fedById.set(
         allocation.childId,
         (state.fedById.get(allocation.childId) ?? 0) + allocation.amount,
@@ -378,18 +389,21 @@ function distributeFed<TPipeId extends string>(
   }
 }
 
-export function recalculatePipes<TPipeId extends string>(
-  pipes: readonly {
-    _id: TPipeId;
-    parentId?: TPipeId;
-    fundingMode?: FundingMode;
-    priority: number;
-    capacity?: number;
-    fed?: number;
-  }[],
-): { _id: TPipeId; fed: number }[] {
-  if (pipes.length === 0) return [];
+type FundingPipe<Id extends string> = {
+  _id: Id;
+  parentId?: Id;
+  fundingMode?: FundingMode;
+  priority: number;
+  capacity?: number;
+  fed?: number;
+};
 
+export function recalculatePipes<Id extends string>(pipes: readonly FundingPipe<Id>[]) {
+  return reconcileFunding(pipes).updates;
+}
+
+/** Preserve every nonzero edge crossing, even when later steps cancel a pipe's net change. */
+export function reconcileFunding<TPipeId extends string>(pipes: readonly FundingPipe<TPipeId>[]) {
   // Each manual pipe starts a separate funding tree. Its automatic children
   // still reconcile locally, while the original hierarchy retains all balances.
   const fundingForest = pipes.map(pipe =>
@@ -413,10 +427,12 @@ export function recalculatePipes<TPipeId extends string>(
     computed,
     fedById,
     subtreeFedById: new Map(),
+    movements: [],
   };
 
   for (const rootId of rootIds) collectExcess(rootId, state, true);
   for (const rootId of rootIds) distributeFed(rootId, state, true);
 
-  return pipes.map((p) => ({ _id: p._id, fed: fedById.get(p._id) ?? 0 }));
+  const updates = pipes.map((p) => ({ _id: p._id, fed: fedById.get(p._id) ?? 0 }));
+  return { updates, movements: state.movements };
 }

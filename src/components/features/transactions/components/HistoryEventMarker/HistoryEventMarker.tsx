@@ -5,6 +5,7 @@ import { Popover } from "@ui/Popover";
 
 const markers = {
   allocation: { icon: "swap-horizontal-outline", label: "Manual allocation" },
+  automatic_allocation: { icon: "flash-outline", label: "Automatic allocation" },
   pipe_creation: { icon: "pipe-creation", label: "Created pipe" },
   pipe_deletion: { icon: "pipe-deletion", label: "Deleted pipe" },
   settlement: { icon: "settlement", label: "Pipe settled" },

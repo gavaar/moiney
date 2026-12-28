@@ -127,6 +127,7 @@ export function PipeForm(props: PipeFormProps) {
         case "addFeed": await addFeed(command.args); break;
         case "addPipe": await addPipe(command.args); break;
       }
+      if (command.type !== "addFeed") void historyCache?.invalidateHistory().catch(() => undefined);
       onClose();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

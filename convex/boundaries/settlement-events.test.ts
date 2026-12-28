@@ -135,7 +135,10 @@ describe("Convex boundaries: settlement history", () => {
       parentTransfer: { pipeId: parentId, name: "Main", icon: "wallet", amountCents },
     });
     expect((await auth.query(api.events.list, { pipeId })).events).toEqual(history);
-    expect(await auth.query(api.events.latest, { pipeId: parentId })).toEqual([]);
+    const parentHistory = await auth.query(api.events.latest, { pipeId: parentId });
+    if (cause === "spend_overflow") {
+      expect(parentHistory).toMatchObject([{ type: "automatic_allocation", amountCents: 500, targetPipeId: pipeId }]);
+    } else expect(parentHistory).toEqual([]);
     if (cause === "cron") await t.finishAllScheduledFunctions(vi.runAllTimers);
   });
 

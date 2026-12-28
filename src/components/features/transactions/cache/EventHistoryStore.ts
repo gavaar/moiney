@@ -129,13 +129,20 @@ function isCachedAllocation(entry: Record<string, unknown>) {
       typeof name !== "string" || typeof icon !== "string" || typeof targetName !== "string" || typeof targetIcon !== "string" ||
       (description !== undefined && typeof description !== "string")) return false;
 
-  return isValidAllocationPerspective({ id, operationId, pipeId, targetPipeId, amountCents });
+  const perspective = { id, operationId, pipeId, targetPipeId, amountCents };
+  if (entry.type === "allocation") return isValidAllocationPerspective({ ...perspective, type: entry.type });
+
+  const { sequence, reconciliationId } = entry;
+  if (entry.type !== "automatic_allocation" || typeof sequence !== "number" || description !== undefined ||
+      (reconciliationId !== undefined && typeof reconciliationId !== "string")) return false;
+
+  return isValidAllocationPerspective({ ...perspective, type: entry.type, sequence, reconciliationId });
 }
 function isCachedEntry(value: unknown): value is { entry: HistoryEntry; refreshedAt: number } {
   if (!isRecord(value) || !finite(value.refreshedAt) || !isRecord(value.entry)) return false;
   const entry = value.entry;
   if (![entry.id, entry.operationId, entry.pipeId].every(id => typeof id === "string" && id.length > 0) || !finite(entry.createdAt) || !finite(entry.occurredAt)) return false;
-  if (entry.type === "allocation") return isCachedAllocation(entry);
+  if (entry.type === "allocation" || entry.type === "automatic_allocation") return isCachedAllocation(entry);
   if (entry.type === "settlement" || entry.type === "settlement_coverage") {
     return typeof entry.name === "string" && typeof entry.icon === "string" &&
       ["manual", "spend_overflow", "cron", "self_destruct"].includes(String(entry.cause)) &&

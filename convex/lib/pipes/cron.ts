@@ -2,11 +2,13 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import {
   allocateContingencyCoverage,
-  recalculatePipes,
+  reconcileFunding,
+  type FundingMovement,
 } from "../../../domain/pipes";
 import { dueCronOccurrences, scheduledRules } from "../../../domain/pipes/scheduledRules";
 import { deferForMonthlyCapture } from "../monthlyCapture";
 import { MAX_PIPES_PER_USER } from "../constants";
+import { recordReconciliation } from "../events/allocation";
 import { recordSettlementHistory } from "../events/settlement";
 import { loadAccountPipes } from "./snapshot";
 import { planSettlement, type SettlementOutcome } from "./settlementPlan";
@@ -16,8 +18,9 @@ import {
 } from "./contingency";
 
 const CRON_CANDIDATE_PAGE_SIZE = 500;
-// Four maximum-size user snapshots keep the aggregate read/write set bounded.
-const MAX_CRON_SNAPSHOT_PIPE_COUNT = MAX_PIPES_PER_USER * 4;
+// Each edge can move money in both passes. Reserve room for two paired
+// operations per edge in addition to settlement history and balance patches.
+const MAX_CRON_SNAPSHOT_PIPE_COUNT = MAX_PIPES_PER_USER * 2;
 
 export type RunDueCronRulesArgs = {
   now?: number;
@@ -82,7 +85,7 @@ function calculateUserCronPlan(
   pipes: Doc<"pipes">[],
   now: number,
   { groups, affectedTrees }: RuleSchedule,
-): { patches: Map<Id<"pipes">, CronAccountingPatch>; settlements: SettlementOutcome[] } {
+) {
   const workingById = new Map(pipes.map(pipe => [pipe._id, pipe]));
   const settlements: SettlementOutcome[] = [];
   const coveragePlans = new Map<Id<"pipes">, ContingencyPlan>();
@@ -117,12 +120,14 @@ function calculateUserCronPlan(
     }
   }
 
+  const runs: { tree: Doc<"pipes">[]; movements: FundingMovement<Id<"pipes">>[] }[] = [];
   const patches = new Map<Id<"pipes">, CronAccountingPatch>();
   for (const tree of affectedTrees) {
-    const recalculated = recalculatePipes(
+    const { updates, movements } = reconcileFunding(
       tree.map((pipe) => workingById.get(pipe._id)!),
     );
-    for (const update of recalculated) {
+    if (movements.length) runs.push({ tree, movements });
+    for (const update of updates) {
       const current = workingById.get(update._id);
       if (current) workingById.set(update._id, { ...current, fed: update.fed });
     }
@@ -131,7 +136,7 @@ function calculateUserCronPlan(
       if (Object.keys(patch).length > 0) patches.set(before._id, patch);
     }
   }
-  return { patches, settlements };
+  return { patches, settlements, runs };
 }
 
 export async function settleDueRecurringRules(
@@ -141,10 +146,11 @@ export async function settleDueRecurringRules(
   schedule = scheduledRules(pipes, now),
 ) {
   if (!schedule.groups.length) return;
-  const { patches, settlements } = calculateUserCronPlan(pipes, now, schedule);
+  const { patches, settlements, runs } = calculateUserCronPlan(pipes, now, schedule);
   for (const settlement of settlements) {
     await recordSettlementHistory(ctx, settlement, "cron", now);
   }
+  for (const run of runs) await recordReconciliation(ctx, run.tree, run.movements, now);
   await Promise.all([...patches].map(([pipeId, patch]) => ctx.db.patch("pipes", pipeId, patch)));
 }
 

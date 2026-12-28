@@ -37,16 +37,19 @@ for (const changesAllocation of [false, true]) {
     const durations: number[] = [];
     const measuredRuns = size === 500 ? 30 : 50;
     let patchCount = 0;
+    let eventCount = 0;
 
     for (let run = 0; run < measuredRuns + 5; run += 1) {
       const pipes = makePipes(size, changesAllocation);
       let patches = 0;
-      const chain = { collect: async () => pipes };
+      const chain = { take: async () => pipes };
+      let events = 0;
       const ctx = {
         db: {
           query: () => ({ withIndex: () => chain }),
-          patch: async () => {
-            patches += 1;
+          insert: async () => `event-${events++}`,
+          patch: async (table: string) => {
+            if (table === "pipes") patches += 1;
           },
         },
       };
@@ -56,6 +59,7 @@ for (const changesAllocation of [false, true]) {
       const elapsed = performance.now() - startedAt;
       if (run >= 5) durations.push(elapsed);
       patchCount = patches;
+      eventCount = events;
     }
 
     durations.sort((left, right) => left - right);
@@ -67,6 +71,7 @@ for (const changesAllocation of [false, true]) {
         pipes: size,
         reads: size,
         patches: patchCount,
+        eventEntries: eventCount,
         p50Ms: Number(percentile(durations, 0.5).toFixed(3)),
         p95Ms: Number(percentile(durations, 0.95).toFixed(3)),
       }),

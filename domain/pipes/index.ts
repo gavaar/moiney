@@ -9,12 +9,13 @@ export {
   ownPipeSpending,
   pipeFundingMode,
   recalculatePipes,
+  reconcileFunding,
   settlementBalance,
   shouldTriggerPipeRule,
   splitEvenly,
 } from "./pipes";
 export { planFundingAllocation, previewFundingAllocation, type FundingAllocation } from "./allocation";
-export type { FundingMode, PipeRulePatch, PipeRuleState } from "./pipes";
+export type { FundingMode, FundingMovement, PipeRulePatch, PipeRuleState } from "./pipes";
 export { prepareContingencyEligibility } from "./contingencyEligibility";
 export type { ContingencyTopologyNode } from "./contingencyEligibility";
 export {

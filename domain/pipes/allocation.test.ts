@@ -17,7 +17,7 @@ it.each([
 ])("moves $amountCents from $from to $to using only own funding", ({ source, destination, ...command }) => {
   const snapshot = structuredClone(pipes);
   const plan = planFundingAllocation(pipes, command);
-  expect(plan).toEqual({ changes: expect.arrayContaining([
+  expect(plan).toMatchObject({ changes: expect.arrayContaining([
     { _id: command.from, fed: source }, { _id: command.to, fed: destination },
   ]) });
   if ("changes" in plan) expect(plan.changes).toHaveLength(2);
@@ -30,7 +30,7 @@ it("redistributes excess once within automatic branches after the requested move
   const plan = planFundingAllocation([root, parent, child, other, loan], {
     from: "loan", to: "leaf", amountCents: 50,
   });
-  expect(plan).toEqual({ changes: expect.arrayContaining([
+  expect(plan).toMatchObject({ changes: expect.arrayContaining([
     { _id: "loan", fed: -70 }, { _id: "parent", fed: 0 },
     { _id: "leaf", fed: 100 }, { _id: "other", fed: 30 },
   ]) });
@@ -39,7 +39,7 @@ it("redistributes excess once within automatic branches after the requested move
 it("omits writes when automatic funding fully reverses the requested movement", () => {
   expect(planFundingAllocation([root, { ...leaf, parentId: "root", fed: 100, fundingMode: "automatic" }], {
     from: "root", to: "leaf", amountCents: 10,
-  })).toEqual({ changes: [] });
+  })).toEqual({ changes: [], movements: [{ from: "leaf", to: "root", amountCents: 10 }] });
 });
 
 it.each([0, -1, 0.1, NaN, Infinity, MAX_AMOUNT + 1])("rejects an invalid amount of %s cents", amountCents => {
@@ -72,7 +72,7 @@ it("limits reconciliation to the source tree even with a separate unfunded autom
   const unrelated = { ...root, _id: "unrelated" };
   const automatic = { ...leaf, _id: "automatic", parentId: unrelated._id, fundingMode: "automatic" } as const;
   const plan = planFundingAllocation([...pipes, unrelated, automatic], { from: "root", to: "parent", amountCents: 10 });
-  expect(plan).toEqual({ changes: [{ _id: "root", fed: 10 }, { _id: "parent", fed: 20 }] });
+  expect(plan).toEqual({ changes: [{ _id: "root", fed: 10 }, { _id: "parent", fed: 20 }], movements: [] });
 });
 
 it("rejects redistribution when adding siblings would round the displayed tree balance", () => {

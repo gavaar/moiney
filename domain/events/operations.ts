@@ -12,12 +12,26 @@ export function isFinancialEvent<T extends { type: HistoryEvent["type"] }>(
     event.type === "third_party_transaction" || event.type === "transfer";
 }
 
-export function isValidAllocationPerspective({
-  id, operationId, pipeId, targetPipeId, amountCents,
-}: Pick<AllocationEvent, "id" | "operationId" | "pipeId" | "targetPipeId" | "amountCents">) {
-  return pipeId !== targetPipeId && targetPipeId.length > 0 &&
-    Number.isSafeInteger(amountCents) && Math.abs(amountCents) <= MAX_AMOUNT &&
-    (id === operationId ? amountCents < 0 : amountCents > 0);
+type AllocationPerspective = Pick<AllocationEvent, "id" | "operationId" | "pipeId" | "targetPipeId" | "amountCents"> & (
+  | { type: "allocation" }
+  | { type: "automatic_allocation"; sequence: number; reconciliationId?: string }
+);
+
+export function isValidAllocationPerspective(event: AllocationPerspective) {
+  const { id, operationId, pipeId, targetPipeId, amountCents } = event;
+  if (pipeId === targetPipeId || !targetPipeId || !Number.isSafeInteger(amountCents) ||
+      (id === operationId ? amountCents >= 0 : amountCents <= 0)) return false;
+  if (event.type === "allocation") return Math.abs(amountCents) <= MAX_AMOUNT;
+
+  // An automatic movement can aggregate more than a single user-entered amount.
+  if (event.sequence === 0) return event.reconciliationId === undefined;
+  return Number.isSafeInteger(event.sequence) && event.sequence > 0 &&
+    !!event.reconciliationId && event.reconciliationId !== operationId;
+}
+
+function sameAllocation(a: AllocationEvent, b: AllocationEvent) {
+  if (a.type === "allocation") return b.type === "allocation" && a.description === b.description;
+  return b.type === "automatic_allocation" && a.sequence === b.sequence && a.reconciliationId === b.reconciliationId;
 }
 
 function sameBalance(a: SettlementBalance, b: SettlementBalance): boolean {
@@ -129,9 +143,9 @@ export function historyOperationFromEvents<PipeId extends string, EventId extend
     return resolveSettlementOperation(event, events);
   }
   const counterpart = events.find((entry) => entry.id !== event.id);
-  if (event.type === "allocation") {
-    if (counterpart?.type !== "allocation" || !isValidAllocationPerspective(event) ||
-        counterpart.amountCents !== -event.amountCents || counterpart.description !== event.description ||
+  if (event.type === "allocation" || event.type === "automatic_allocation") {
+    if (counterpart?.type !== event.type || !isValidAllocationPerspective(event) ||
+        counterpart.amountCents !== -event.amountCents || !sameAllocation(event, counterpart) ||
         counterpart.pipeId !== event.targetPipeId || counterpart.targetPipeId !== event.pipeId ||
         counterpart.name !== event.targetName || counterpart.targetName !== event.name ||
         counterpart.icon !== event.targetIcon || counterpart.targetIcon !== event.icon) {

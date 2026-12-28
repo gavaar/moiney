@@ -84,8 +84,9 @@ export const list = query({
     const entries = await financialEventResults(ctx, page.page);
     return {
       events: title ? entries.filter(event => {
-        if (event.type === "allocation") {
-          return [event.name, event.targetName, event.description].some(text => text?.toLowerCase().includes(title));
+        if (event.type === "allocation" || event.type === "automatic_allocation") {
+          const note = event.type === "allocation" ? event.description : undefined;
+          return [event.name, event.targetName, note].some(text => text?.toLowerCase().includes(title));
         }
         return ("title" in event ? event.title : event.name).toLowerCase().includes(title);
       }) : entries,

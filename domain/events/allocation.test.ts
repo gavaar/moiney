@@ -38,3 +38,21 @@ it.each([0, 100, -0.5, -MAX_AMOUNT - 1])("rejects a canonical allocation of %s c
     { ...source, amountCents }, { ...destination, amountCents: -amountCents },
   ])).toThrow();
 });
+
+it("validates ordered automatic movement pairs independently of the manual amount limit", () => {
+  const batch = { type: "automatic_allocation", reconciliationId: "first", sequence: 1 } as const;
+  const outgoing = { ...source, ...batch, description: undefined, amountCents: -MAX_AMOUNT - 1 };
+  const incoming = { ...destination, ...batch, description: undefined, amountCents: MAX_AMOUNT + 1 };
+  expect(historyOperationFromEvents([incoming, outgoing])).toEqual({ canonicalEvent: outgoing, counterpart: incoming });
+  expect(eventFinancialContribution(incoming)).toEqual({ incomeCents: 0, grossSpendingCents: 0, refundCents: 0 });
+  for (const change of [{ sequence: 2 }, { reconciliationId: "other" }, { amountCents: 1 }]) {
+    expect(() => historyOperationFromEvents([outgoing, { ...incoming, ...change }])).toThrow();
+  }
+  for (const sequence of [-1, 0.5, 0]) {
+    expect(() => historyOperationFromEvents([{ ...outgoing, sequence }, { ...incoming, sequence }])).toThrow();
+  }
+  expect(() => historyOperationFromEvents([
+    { ...outgoing, amountCents: -Number.MAX_SAFE_INTEGER - 1 },
+    { ...incoming, amountCents: Number.MAX_SAFE_INTEGER + 1 },
+  ])).toThrow();
+});

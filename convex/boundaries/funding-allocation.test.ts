@@ -168,8 +168,10 @@ it("records the requested allocation at execution time even when automatic fundi
   expect(await Promise.all([read(root), read(sibling)])).toEqual(before);
   await t.run(ctx => ctx.db.patch("pipes", sibling, { name: "Renamed" }));
 
-  const [outgoing] = await auth.query(api.events.latest, { pipeId: root });
-  const [incoming] = await auth.query(api.events.latest, { pipeId: sibling });
+  const [returned, outgoing] = await auth.query(api.events.latest, { pipeId: root });
+  const [released, incoming] = await auth.query(api.events.latest, { pipeId: sibling });
+  expect(returned).toMatchObject({ type: "automatic_allocation", amountCents: 90, operationId: released.id, occurredAt: now });
+  expect(released).toMatchObject({ type: "automatic_allocation", amountCents: -90, occurredAt: now });
   expect(outgoing).toMatchObject({
     type: "allocation", name: "Savings", icon: "wallet", pipeId: root, targetPipeId: sibling,
     targetName: "Meals", targetIcon: "wallet", occurredAt: now, description: "Summer trip", amountCents: -90,
@@ -186,7 +188,7 @@ it("records the requested allocation at execution time even when automatic fundi
   }
   for (const title of ["SUMMER", "Meals", "Savings"]) {
     const page = await auth.query(api.events.list, { title, fromDate: now, toDate: now });
-    expect(page.events).toEqual([incoming, outgoing]);
+    expect(page.events).toEqual(title === "SUMMER" ? [incoming, outgoing] : [returned, released, incoming, outgoing]);
   }
   const report = await auth.query(api.monthlySpendingStats.eventMonthPage, {
     periodStart: Date.UTC(2030, 5, 1), paginationOpts: { numItems: 100, cursor: null },

@@ -27,7 +27,7 @@ describe("recascadeTree deletion safety", () => {
       db: {
         query: vi.fn(() => ({
           withIndex: vi.fn(() => ({
-            collect: vi.fn().mockResolvedValue([
+            take: vi.fn().mockResolvedValue([
               {
                 _id: "root",
                 userId: "user-1",
@@ -63,7 +63,7 @@ describe("recascadeTree deletion safety", () => {
       db: {
         query: vi.fn(() => ({
           withIndex: vi.fn(() => ({
-            collect: vi.fn().mockResolvedValue([
+            take: vi.fn().mockResolvedValue([
               { _id: "survivor", userId: "user-1", fed: 0, spent: 0, capacity: 10 },
               { _id: "deleting", userId: "user-1", deletionJobId: "job-1", fed: 10, spent: 0, capacity: 10 },
             ]),
@@ -782,13 +782,15 @@ describe("recalculatePipes", () => {
 });
 
 function makeDb(docs: Record<string, any>) {
+  let nextId = 0;
   const patch = vi.fn(async (...args: any[]) => {
     const [id, p] = args.length === 3 ? args.slice(1) : args;
-    docs[id] = { ...docs[id], ...p };
+    if (args[0] === "pipes") docs[id] = { ...docs[id], ...p };
   });
   let field: string | undefined;
   let value: unknown;
   const db = {
+    insert: async () => `event-${nextId++}`,
     get: async (tableOrId: any, maybeId?: any) => {
       const id = maybeId ?? tableOrId;
       return id in docs ? docs[id] : null;
@@ -863,12 +865,12 @@ describe("reconcileAffectedPipeRoots", () => {
   it("rebalances only the affected root's subtree and patches changed fed", async () => {
     // Two independent trees. Only the first fires and must be rebalanced.
     const docs: Record<string, any> = {
-      z: pipe("z", undefined, 500, undefined), // unrelated root, must stay alone
-      a: pipe("a", undefined, 2772.9),
-      home: pipe("home", "a", 1913.46, 1702.65),
-      health: pipe("health", "a", 402.55, 230.3),
-      dumb: pipe("dumb", "a", 356.89, 400),
-      smart: pipe("smart", "a", 100, 100),
+      z: pipe("z", undefined, 50000, undefined), // unrelated root, must stay alone
+      a: pipe("a", undefined, 277290),
+      home: pipe("home", "a", 191346, 170265),
+      health: pipe("health", "a", 40255, 23030),
+      dumb: pipe("dumb", "a", 35689, 40000),
+      smart: pipe("smart", "a", 10000, 10000),
     };
     const { db, patch } = makeDb(docs);
 
@@ -878,12 +880,12 @@ describe("reconcileAffectedPipeRoots", () => {
     for (const [id, d] of Object.entries(docs)) fed.set(id, d.fed);
 
     // overfed children reclaimed to their caps
-    expect(fed.get("home")).toBe(1702.65);
-    expect(fed.get("health")).toBe(230.3);
+    expect(fed.get("home")).toBe(170265);
+    expect(fed.get("health")).toBe(23030);
     // smart already at cap stays at cap
-    expect(fed.get("smart")).toBe(100);
+    expect(fed.get("smart")).toBe(10000);
     // the underfed child gets topped up from the parent surplus
-    expect(fed.get("dumb")).toBe(400);
+    expect(fed.get("dumb")).toBe(40000);
 
     // unrelated tree ("z") patched zero times
     const patchedIds = patch.mock.calls.map((call) =>

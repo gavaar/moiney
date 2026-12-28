@@ -244,6 +244,7 @@ describe("processPipeDeletionOperation finalization", () => {
             unique: vi.fn().mockResolvedValue(null),
           })),
         })),
+        insert: vi.fn().mockResolvedValueOnce("source").mockResolvedValueOnce("destination"),
         delete: vi.fn(),
         patch: vi.fn(),
       },

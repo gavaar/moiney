@@ -67,6 +67,7 @@ async function applyTransactionAccountingPlan(
   ctx: MutationCtx,
   plan: TransactionEditPlan<Id<"pipes">>,
   getPipe: ReturnType<typeof createCachedPipeReader>,
+  now = Date.now(),
 ) {
   for (const delta of plan.deltas) {
     const pipe = await getPipe(delta.pipeId);
@@ -106,7 +107,7 @@ async function applyTransactionAccountingPlan(
       await executePipeRule(ctx, delta.pipeId, { pipe });
     }
   }
-  await reconcileAffectedPipeRoots(ctx, plan.affectedPipeIds, getPipe);
+  await reconcileAffectedPipeRoots(ctx, plan.affectedPipeIds, { getPipe, now });
 }
 
 async function assertPipeTreesNotFrozen(
@@ -145,7 +146,8 @@ export async function correctBoilerCurrentFedOperation(
   userId: Id<"users">,
   pipeId: Id<"pipes">,
   currentFed: number,
-): Promise<void> {
+  now: number,
+): Promise<boolean> {
   const pipe = await ctx.db.get("pipes", pipeId);
   if (
     !pipe ||
@@ -160,7 +162,7 @@ export async function correctBoilerCurrentFedOperation(
   await ctx.db.patch("pipes", pipeId, {
     fed: await localFedForAggregate(ctx, pipeId, currentFed),
   });
-  await reconcileAffectedPipeRoots(ctx, [pipeId]);
+  return reconcileAffectedPipeRoots(ctx, [pipeId], { now });
 }
 
 export async function createTransactionOperation(
@@ -240,7 +242,7 @@ export async function createTransactionOperation(
       title,
       now,
     });
-    await reconcileAffectedPipeRoots(ctx, [command.to], getPipe);
+    await reconcileAffectedPipeRoots(ctx, [command.to], { getPipe, now });
     return operationId;
   }
 
@@ -316,7 +318,7 @@ export async function createTransactionOperation(
     await reconcileAffectedPipeRoots(
       ctx,
       [pipeId, command.paidFrom],
-      getPipe,
+      { getPipe, now },
     );
 
     const operationId = await insertFinancialOperation(ctx, {
@@ -388,7 +390,7 @@ export async function createTransactionOperation(
     ) {
       await executePipeRule(ctx, pipeId);
     }
-    await reconcileAffectedPipeRoots(ctx, [pipeId, command.to], getPipe);
+    await reconcileAffectedPipeRoots(ctx, [pipeId, command.to], { getPipe, now });
   } else {
     const sourceChildren = await ctx.db
       .query("pipes")
@@ -411,7 +413,7 @@ export async function createTransactionOperation(
     ) {
       await executePipeRule(ctx, pipeId);
     }
-    await reconcileAffectedPipeRoots(ctx, [pipeId], getPipe);
+    await reconcileAffectedPipeRoots(ctx, [pipeId], { getPipe, now });
   }
 
   const operationId = await insertFinancialOperation(ctx, {
@@ -437,13 +439,12 @@ export async function contributeToBoilerOperation(
   userId: Id<"users">,
   command: { pipeId: Id<"pipes">; title: string; value: number; date: number; currentFed?: number },
   now: number,
-): Promise<Id<"events"> | null> {
+): Promise<boolean> {
   if (command.value === 0) {
     if (command.currentFed === undefined) throw new ConvexError({ code: "BOILER_UPDATE_EMPTY" });
-    await correctBoilerCurrentFedOperation(ctx, userId, command.pipeId, command.currentFed);
-    return null;
+    return correctBoilerCurrentFedOperation(ctx, userId, command.pipeId, command.currentFed, now);
   }
-  return createTransactionOperation(ctx, userId, {
+  await createTransactionOperation(ctx, userId, {
     title: command.title,
     value: command.value,
     date: command.date,
@@ -451,6 +452,7 @@ export async function contributeToBoilerOperation(
     requireBoiler: true,
     currentFedOverride: command.currentFed,
   }, now);
+  return true;
 }
 
 export async function editEventFinancialOperation(
@@ -663,7 +665,7 @@ async function editFinancialSnapshot(
       command.value,
       { invalidPreviousPipeIds, applyReplacementEffects: command.applyReplacementEffects },
     );
-    if (editPlan.affectedPipeIds.length > 0) await applyTransactionAccountingPlan(ctx, editPlan, getPipe);
+    if (editPlan.affectedPipeIds.length > 0) await applyTransactionAccountingPlan(ctx, editPlan, getPipe, now);
   }
 
   const hasCorrection =

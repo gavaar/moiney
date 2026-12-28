@@ -11,7 +11,7 @@ import { ensureLivePipeCreationHistory } from "../pipeHistory";
 import { assertPipeNotDeleting } from "./delete";
 import { executePipeRule, reconcileAffectedPipeRoots } from "./pipes";
 import { assertContingencyTarget } from "./contingency";
-import { recordAllocationHistory } from "../events/allocation";
+import { recordAllocationHistory, recordReconciliation } from "../events/allocation";
 import { loadAccountPipes } from "./snapshot";
 
 async function checkPipeLimit(
@@ -40,6 +40,7 @@ export async function allocateFundingOperation(
   const source = pipes.find(pipe => pipe._id === command.from)!;
   const destination = pipes.find(pipe => pipe._id === command.to)!;
   await recordAllocationHistory(ctx, source, destination, command.amountCents, now, command.description);
+  await recordReconciliation(ctx, pipes, plan.movements, now);
   await Promise.all(plan.changes.map(({ _id, fed }) => ctx.db.patch("pipes", _id, { fed })));
   return null;
 }
@@ -149,7 +150,7 @@ export async function addPipeOperation(
     await assertContingencyTarget(ctx, userId, childId, command.contingencyPipeId);
     await ctx.db.patch("pipes", childId, { contingencyPipeId: command.contingencyPipeId });
   }
-  await reconcileAffectedPipeRoots(ctx, [command.parentId]);
+  await reconcileAffectedPipeRoots(ctx, [command.parentId], { now });
   await ensureLivePipeCreationHistory(ctx, (await ctx.db.get("pipes", childId))!);
   return childId;
 }
@@ -188,7 +189,7 @@ export async function updatePipeRuleOperation(
     ...patch,
     ...(patch.rule === "instant_settlement" ? { contingencyPipeId: undefined } : {}),
   });
-  await reconcileAffectedPipeRoots(ctx, [command.pipeId]);
+  await reconcileAffectedPipeRoots(ctx, [command.pipeId], { now });
   return null;
 }
 
@@ -252,7 +253,7 @@ export async function updatePipeOperation(
     command.capacity !== undefined ||
     command.ruleConfig !== undefined
   ) {
-    await reconcileAffectedPipeRoots(ctx, [command.pipeId]);
+    await reconcileAffectedPipeRoots(ctx, [command.pipeId], { now });
   }
   return null;
 }
@@ -273,6 +274,6 @@ export async function executePipeRuleNowOperation(
   const child = await ctx.db.query("pipes").withIndex("by_parentId", q => q.eq("parentId", pipe._id)).first();
   if (child) throw new ConvexError({ code: "RULE_REQUIRES_LEAF" });
   await executePipeRule(ctx, pipeId, { pipe, now, cause: "manual" });
-  await reconcileAffectedPipeRoots(ctx, [pipeId]);
+  await reconcileAffectedPipeRoots(ctx, [pipeId], { now });
   return null;
 }

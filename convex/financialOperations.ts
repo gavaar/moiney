@@ -42,8 +42,7 @@ export const contributeToBoiler = mutation({
   returns: v.boolean(),
   handler: async (ctx, args) => {
     const userId = await requireAuth(ctx);
-    const contribution = await contributeToBoilerOperation(ctx, userId, args, Date.now());
-    return contribution !== null;
+    return await contributeToBoilerOperation(ctx, userId, args, Date.now());
   },
 });
 

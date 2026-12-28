@@ -31,7 +31,7 @@ once under the [transaction deletion contract](transactions.md#d023-transaction-
 not independently for each event entry.
 
 Feeds, ordinary expenses/refunds, creations, deletions, and uncovered settlements have one entry.
-Transfers, manual allocations, externally paid expenses/refunds, and covered settlements have two. Creation and deletion
+Transfers, allocation movements, externally paid expenses/refunds, and covered settlements have two. Creation and deletion
 are separate operations; archived history relates them through pipe identity,
 not a shared operation ID.
 
@@ -55,6 +55,7 @@ readable; they are not complete operations suitable for accounting writes.
 | `third_party_transaction` | Externally paid logical expense/refund | Required | Logical spending/refund |
 | `transfer` | One side of an internal transfer | Required | Neither |
 | `allocation` | One side of a manual funding allocation | Required | Neither |
+| `automatic_allocation` | One side of an automatic funding movement | Required | Neither |
 | `pipe_creation` | Non-accounting pipe creation | Forbidden | Neither |
 | `pipe_deletion` | Non-accounting pipe deletion | Forbidden | Neither |
 | `settlement` | Read-only settlement outcome | Forbidden | Neither |
@@ -85,6 +86,25 @@ case preserved and omitted when blank.
 Allocations are read-only. Correct them by allocating again. They have no
 transaction title, edit history, repeat action or usage weight. History shows
 each request separately, including requests with identical descriptions.
+
+### Automatic Allocations
+
+[Automatic reconciliation](accounting.md#funding-mode) records each nonzero
+movement at execution time, including returned excess, credit draws and deficit
+sharing. A pipe that passes all incoming funding onward appears in both
+movements. A reversal of a manual allocation stays separate from the request.
+Runs that move nothing produce no allocation entries.
+
+Each movement uses the same signed pair and endpoint snapshots as a manual
+allocation, without a description. Aggregate amounts can exceed the limit for
+a single user input and must remain safe integer cents. These entries are
+read-only and contribute neither to usage ranking nor to income or spending.
+
+Each run groups movements by structural tree, even when several runs share a
+timestamp. Both perspectives carry the same zero-based `sequence` in execution
+order. The first movement's `operationId` identifies the group. Later movements
+store it as `reconciliationId`. Group by `reconciliationId ?? operationId`
+without fetching the first pair, which can be outside the page or deleted.
 
 ### Settlement Outcomes
 
@@ -223,8 +243,8 @@ or confirmation. Mirrors cannot be action targets, and incomplete operations
 fail without writes. Edits and deletion use event snapshots for accounting,
 not transaction mirrors. Creation/repeat and boiler submissions use the
 same accounting policies without returning a transaction identity. Boiler
-commands signal whether financial history changed, so current-only corrections
-do not invalidate it. Correction history opens directly by canonical operation
+commands signal whether history changed. A current-only correction invalidates
+history only when it triggers automatic allocations. Correction history opens directly by canonical operation
 ID without resolving an action target. Rendering and expansion perform no
 action-resolution queries.
 

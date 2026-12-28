@@ -11,10 +11,11 @@ const root: PipeModel = { id: rootId, name: "Wallet", icon: "pipe", priority: 0,
 let allPipes: PipeModel[] = [root];
 const addFeed = vi.fn().mockResolvedValue(null);
 const addPipe = vi.fn().mockResolvedValue(null);
+const invalidateHistory = vi.fn().mockResolvedValue(undefined);
 const updatePipe = vi.fn().mockResolvedValue(null);
 vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => true }));
 vi.mock("@ui/Alert", () => ({ useAlert: () => ({ error: vi.fn(), success: vi.fn() }) }));
-vi.mock("@features/transactions/cache/EventHistoryCacheContext", () => ({ useOptionalEventHistoryCache: () => null }));
+vi.mock("@features/transactions/cache/EventHistoryCacheContext", () => ({ useOptionalEventHistoryCache: () => ({ invalidateHistory }) }));
 vi.mock("@convex/_generated/api", () => ({ api: { pipes: { addFeed: "feed", addPipe: "child", updatePipe: "edit", executePipeRuleNow: "run" } } }));
 vi.mock("convex/react", () => ({ useMutation: (name: string) => name === "feed" ? addFeed : name === "edit" ? updatePipe : addPipe }));
 vi.mock("@features/pipes/context/PipeCatalogContext", () => ({ usePipeCatalog: () => ({ allPipes, isLoading: false }) }));
@@ -93,6 +94,7 @@ describe("unified pipe creation", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/20.00 from the owner.*60.00 to 80.00/);
     choose("Submit");
     await waitFor(() => expect(updatePipe).toHaveBeenCalledWith({ pipeId: group.id, fundingMode: "automatic" }));
+    await waitFor(() => expect(invalidateHistory).toHaveBeenCalledOnce());
   });
 
   it("updates the excess warning as capacity changes and clears it when no money would move", () => {

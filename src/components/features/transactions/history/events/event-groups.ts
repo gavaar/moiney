@@ -4,7 +4,7 @@ import { recognizedHistoryEntries, type HistoryEntry } from "./event-types";
 export type { HistoryEntry } from "./event-types";
 type FinancialEntry = Extract<HistoryEntry, { title: string }>;
 type LifecycleEntry = Extract<HistoryEntry, { type: "pipe_creation" | "pipe_deletion" }>;
-export type AllocationEntry = Extract<HistoryEntry, { type: "allocation" }>;
+export type AllocationEntry = Extract<HistoryEntry, { type: "allocation" | "automatic_allocation" }>;
 export type SettlementEntry = Extract<HistoryEntry, { type: "settlement" | "settlement_coverage" }>;
 
 /** Each stored perspective is self-contained, including on a mirror-only page. */
@@ -133,7 +133,7 @@ export function groupHistoryEvents(
       if (!scope || scope.has(entry.pipeId)) rows.push({ kind: "settlement", id: entry.operationId, event: entry });
       continue;
     }
-    if (entry.type === "allocation") {
+    if (entry.type === "allocation" || entry.type === "automatic_allocation") {
       if (scope && !scope.has(entry.pipeId) && !scope.has(entry.targetPipeId)) continue;
       if (entry.id === entry.operationId || !allocations.has(entry.operationId)) allocations.set(entry.operationId, entry);
       continue;

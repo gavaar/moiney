@@ -46,9 +46,9 @@ it.each(["manual", "cron"] as const)("applies coverage once before a %s settleme
   // The root redistributes the uncovered 500-cent deficit to the lowest-priority child.
   expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ spent: 0, fed: 0, capacity: 4000, pendingFedAdjustment: 0 });
   expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 6000, fed: 5500 });
-  const [event] = await auth.query(api.events.latest, { pipeId: source });
-  if (event.type !== "settlement") throw new Error("Expected settlement");
-  const [mirror] = await auth.query(api.events.latest, { pipeId: donor });
+  const event = (await auth.query(api.events.latest, { pipeId: source })).find(entry => entry.type === "settlement");
+  if (!event) throw new Error("Expected settlement");
+  const mirror = (await auth.query(api.events.latest, { pipeId: donor })).find(entry => entry.type === "settlement_coverage");
   const parentTransfer = { pipeId: root, name: "Main", icon: "wallet", amountCents: -500 };
   expect(event).toMatchObject({
     type: "settlement",
@@ -88,8 +88,9 @@ it.each(["manual", "cron"] as const)("records aggregate coverage beyond the tran
   const before = await total();
   if (cause === "manual") await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
   else await t.mutation(internal.pipes.runDueCronRules, { now: Date.now() });
-  const [event] = await auth.query(api.events.latest, { pipeId: source });
-  const [mirror] = await auth.query(api.events.latest, { pipeId: donor });
+  const event = (await auth.query(api.events.latest, { pipeId: source })).find(entry => entry.type === "settlement");
+  if (!event) throw new Error("Expected settlement");
+  const mirror = (await auth.query(api.events.latest, { pipeId: donor })).find(entry => entry.type === "settlement_coverage");
   expect(event).toMatchObject({
     type: "settlement",
     cause,
@@ -132,7 +133,7 @@ it("conserves total settled funding and preserves the source's original expense 
   });
   expect(report.page[0].summary).toMatchObject({ grossSpendingCents: 7000, spendingTransactionCount: 1 });
   expect(report.page[0].pipeSpending).toHaveLength(1);
-  expect(await auth.query(api.events.latest, { pipeId: donor })).toHaveLength(1);
+  expect((await auth.query(api.events.latest, { pipeId: donor })).filter(entry => entry.type === "settlement_coverage")).toHaveLength(1);
 });
 
 it.each([
@@ -146,13 +147,13 @@ it.each([
     await ctx.db.patch("pipes", donor, { fed: row.donorFed, spent: row.donorSpent, pendingFedAdjustment: 9000 });
   });
   await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
-  const [event] = await auth.query(api.events.latest, { pipeId: source });
+  const event = (await auth.query(api.events.latest, { pipeId: source })).find(entry => entry.type === "settlement");
   expect(event).toMatchObject({ after: { fed: row.settledFed } });
   expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ fed: row.finalSourceFed });
   expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({
     spent: row.donorSpent + row.amount, fed: row.finalDonorFed,
   });
-  expect(await auth.query(api.events.latest, { pipeId: donor })).toHaveLength(row.amount ? 1 : 0);
+  expect((await auth.query(api.events.latest, { pipeId: donor })).filter(entry => entry.type === "settlement_coverage")).toHaveLength(row.amount ? 1 : 0);
 });
 
 it.each(["manual", "automatic"] as const)("covers borrowed funds before %s funding resumes", async fundingMode => {
@@ -161,7 +162,7 @@ it.each(["manual", "automatic"] as const)("covers borrowed funds before %s fundi
     fundingMode, capacity: -3000, fed: -1500, spent: 0, pendingFedAdjustment: 0,
   }));
   await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
-  const [event] = await auth.query(api.events.latest, { pipeId: source });
+  const event = (await auth.query(api.events.latest, { pipeId: source })).find(entry => entry.type === "settlement");
   expect(event).toMatchObject({
     before: { fed: -1500, spent: 0 }, after: { fed: 0, spent: 0 }, coverage: { amountCents: 1500 },
   });
@@ -200,7 +201,8 @@ it("does not reclaim permanent coverage after a refund", async () => {
 it.each([false, true])("preserves or removes the entire coverage operation when deleting the donor (discard: %s)", async deleteTransactions => {
   const { t, auth, root, source, donor } = await setup();
   await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
-  const [event] = await auth.query(api.events.latest, { pipeId: source });
+  const event = (await auth.query(api.events.latest, { pipeId: source })).find(entry => entry.type === "settlement");
+  if (!event) throw new Error("Expected settlement");
   await auth.mutation(api.pipes.startPipeDeletion, { pipeId: donor, deleteTransactions });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const history = await auth.query(api.events.latest, {});
@@ -216,7 +218,8 @@ it("keeps both coverage perspectives outside expense actions and corrections", a
   const { auth, source, donor } = await setup();
   await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
   for (const pipeId of [source, donor]) {
-    const [event] = await auth.query(api.events.latest, { pipeId });
+    const event = (await auth.query(api.events.latest, { pipeId })).find(entry => entry.type === "settlement" || entry.type === "settlement_coverage");
+    if (!event) throw new Error("Expected settlement or coverage");
     expect(await auth.query(api.financialOperations.get, { operationId: event.operationId })).toBeNull();
     await expect(auth.mutation(api.financialOperations.remove, { operationId: event.operationId })).rejects.toMatchObject({ data: { code: "OPERATION_NOT_FOUND" } });
     await expect(auth.query(api.operationCorrections.list, { operationId: event.operationId, paginationOpts: { numItems: 20, cursor: null } }))
@@ -238,7 +241,7 @@ it("revalidates a persisted target at settlement instead of following a continge
   const { t, auth, source, donor } = await setup();
   await t.run(ctx => ctx.db.patch("pipes", donor, { contingencyPipeId: source }));
   await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
-  const [event] = await auth.query(api.events.latest, { pipeId: source });
+  const event = (await auth.query(api.events.latest, { pipeId: source })).find(entry => entry.type === "settlement");
   expect(event).not.toHaveProperty("coverage");
   expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 4000 });
 });
@@ -250,7 +253,7 @@ it("never covers an instant-settlement source, including explicit execution of a
   expect((await auth.query(api.events.latest, { pipeId: source })).map(entry => entry.type)).toEqual(["transaction"]);
   await auth.mutation(api.pipes.executePipeRuleNow, { pipeId: source });
   expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 4000 });
-  expect(await auth.query(api.events.latest, { pipeId: donor })).toEqual([]);
+  expect(await auth.query(api.events.latest, { pipeId: donor })).toMatchObject([{ type: "automatic_allocation", amountCents: -2500 }]);
 });
 
 it("applies all net structural-edit deltas before coverage so a donor refund cannot overwrite it", async () => {

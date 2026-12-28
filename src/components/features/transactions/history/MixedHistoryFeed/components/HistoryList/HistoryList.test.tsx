@@ -91,6 +91,28 @@ describe("loaded event History interaction", () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
+  it("distinguishes an automatic movement from a manual allocation on a mirror-only page", () => {
+    const incoming: HistoryEntry = {
+      id: id("incoming"),
+      operationId: id("outgoing"),
+      type: "automatic_allocation",
+      sequence: 0,
+      occurredAt: june,
+      createdAt: june,
+      pipeId: trip.pipeId,
+      name: "Madrid",
+      icon: "airplane",
+      amountCents: 2500,
+      targetPipeId: payer.pipeId,
+      targetName: "Main",
+      targetIcon: "wallet",
+    };
+    render(<HistoryList {...props} entries={[incoming]} filters={{ pipeIds: [trip.pipeId] }} />);
+    expect(screen.getByRole("button", { name: "Event type: Automatic allocation" })).toBeTruthy();
+    expect(screen.getByLabelText("Allocated 25.00 from Main to Madrid, Jun 15, 2026")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Repeat|Edit|Delete/i })).toBeNull();
+  });
+
   it("opens read-only settlement details in the selected pipe without financial reads or navigation", async () => {
     render(<HistoryList {...props} entries={[settlement]} filters={{ pipeIds: [trip.pipeId] }} />);
     expect(screen.getByTestId("gesture-tap-hold")).toBeTruthy();

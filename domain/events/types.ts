@@ -45,18 +45,24 @@ export type TransferEvent<PipeId extends string = string, EventId extends string
 
 export type AllocationEvent<PipeId extends string = string, EventId extends string = string> =
   EventIdentity<PipeId, EventId> & {
-    type: "allocation";
     name: string;
     icon: string;
     targetPipeId: PipeId;
     targetName: string;
     targetIcon: string;
-    /** Signed change to this pipe's own funding before automatic reconciliation. */
+    /** Signed change to this pipe’s own funding for this movement. */
     amountCents: number;
-    description?: string;
     title?: never;
     value?: never;
-  };
+  } & (
+    | { type: "allocation"; description?: string }
+    | {
+      type: "automatic_allocation";
+      sequence: number;
+      /** The first movement uses its own operation ID. Later movements reference that ID. */
+      reconciliationId?: EventId;
+    }
+  );
 
 type PipeLifecycleFields<PipeId extends string> = {
   name: string;

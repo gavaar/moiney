@@ -16,6 +16,7 @@ vi.mock("./lib/auth", () => ({
 }));
 
 function mockDb() {
+  let nextId = 0;
   const chain = {
     collect: vi.fn().mockResolvedValue([]),
     first: vi.fn().mockResolvedValue(null),
@@ -23,7 +24,7 @@ function mockDb() {
   return {
     get: vi.fn(),
     patch: vi.fn(),
-    insert: vi.fn(),
+    insert: vi.fn(async () => `insert-${nextId++}`),
     query: vi.fn(() => ({
       withIndex: vi.fn(() => chain),
     })),
@@ -724,11 +725,11 @@ describe("runDueCronRules", () => {
 
     await (runDueCronRules as any)._handler(ctx, { now: NOW });
 
-    expect(takeUserSnapshot).toHaveBeenCalledTimes(4);
+    expect(takeUserSnapshot).toHaveBeenCalledTimes(2);
     expect(scheduler.runAfter).toHaveBeenCalledWith(
       0,
       expect.anything(),
-      { now: NOW, pendingPipeIds: ["pipe-4"] },
+      { now: NOW, pendingPipeIds: ["pipe-2", "pipe-3", "pipe-4"] },
     );
   });
 
