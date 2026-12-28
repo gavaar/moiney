@@ -84,3 +84,35 @@ it("blocks an unsafe projection without crashing the form", () => {
   expect(preview.command).toBeUndefined();
   expect(preview.error).toBeTruthy();
 });
+
+it("explains when automatic funding reverses a repayment in full or in part", () => {
+  const card: PipeModel = {
+    ...parent,
+    name: "Card",
+    fundingMode: "automatic",
+    capacity: -10000,
+    fed: -10000,
+    spent: 0,
+    pendingFedAdjustment: 0,
+  };
+  const main = { ...root, capacity: card.capacity, fed: 0, spent: 0 };
+  const manual = allocationTree([main, { ...card, fundingMode: "manual" }], card.id);
+  const repayment = previewAllocation(manual, main.id, card.id, "30");
+  expect(repayment.to).toContain("-100.00 → -70.00");
+  expect(repayment.warnings).toEqual([]);
+
+  const full = allocationTree([main, card], card.id);
+  const reversal = previewAllocation(full, main.id, card.id, "30");
+  expect(reversal.warnings).toEqual([expect.stringMatching(/redistribute 30.00.*Card.*debt will stay at 100.00/)]);
+  expect(reversal.command?.amountCents).toBe(3000);
+
+  const cash = { ...leaf, parentId: main.id, capacity: 3000, fed: 3000, spent: 0, pendingFedAdjustment: 0 };
+  const partial = allocationTree([
+    { ...main, capacity: -7000, fed: -9000 },
+    { ...card, fed: -12000 },
+    cash,
+  ], card.id);
+  const payment = previewAllocation(partial, cash.id, card.id, "30");
+  expect(payment.to).toContain("-120.00 → -100.00");
+  expect(payment.warnings).toEqual([expect.stringMatching(/redistribute 10.00.*Card.*debt will fall by 20.00 to 100.00/)]);
+});

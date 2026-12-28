@@ -56,6 +56,13 @@ from the loan. For example, allocating 100 from an unused loan with capacity
 −1,000 leaves its `fed` at −100. Switching that loan to automatic funding draws
 the remaining 900 and passes it to the owner.
 
+Repay debt by allocating funding back to the pipe. A manual loan with −100 in
+own `fed` keeps a payment of 30, leaving −70. A payment of 110 instead leaves
++10 available until [settlement](#d008-rule-execution-and-cap-update) accounts
+for spending and returns any surplus to the parent. Automatic funding can
+immediately borrow again, even after [contingency coverage](#d023-settlement-time-contingency-coverage).
+History shows the repayment and any automatic borrowing separately.
+
 ### Manual allocation
 
 An allocation moves a positive whole-cent amount between two distinct pipes

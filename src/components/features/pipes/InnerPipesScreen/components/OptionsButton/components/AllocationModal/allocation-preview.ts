@@ -32,6 +32,20 @@ function funding(endpoint: Endpoint, after?: { own: number; total: number }) {
   return details.join(" · ");
 }
 
+function redistributionDetail(destination: Endpoint, amount: number, after: number, unchanged: boolean) {
+  const retained = after - destination.fed;
+  const name = destination.pipe.name;
+  if (retained < 0 || retained >= amount) return "The preview includes these changes.";
+  if (after < 0) {
+    const debt = formatAmount(-after);
+    return retained === 0
+      ? `${name}’s debt will stay at ${debt}.`
+      : `${name}’s debt will fall by ${formatAmount(retained)} to ${debt}.`;
+  }
+  if (unchanged) return "All balances will stay the same.";
+  return `${name} keeps ${formatAmount(retained)} of this allocation.`;
+}
+
 export function previewAllocation(tree: AllocationTree, from: string | null, to: string | null, amount: string): Preview {
   const source = tree.find(pipe => pipe._id === from);
   const destination = tree.find(pipe => pipe._id === to);
@@ -76,10 +90,7 @@ export function previewAllocation(tree: AllocationTree, from: string | null, to:
     warnings.push(`This would exceed the funding target for ${destination.pipe.name} by ${formatAmount(outcome.overTarget)}.`);
   }
   if (outcome.redistributed) {
-    const retained = outcome.to.own - destination.fed;
-    const detail = outcome.unchanged ? "All balances will stay the same."
-      : retained >= 0 && retained < amountCents ? `${destination.pipe.name} keeps ${formatAmount(retained)} of this allocation.`
-        : "The preview includes these changes.";
+    const detail = redistributionDetail(destination, amountCents, outcome.to.own, outcome.unchanged);
     warnings.push(`Automatic funding will redistribute ${formatAmount(outcome.redistributed)}. ${detail}`);
   }
   return {

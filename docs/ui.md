@@ -227,6 +227,8 @@ or swap them. Only the amount and two distinct pipes are required.
 
 The preview shows each endpoint's own funding, its target or borrowing limit
 when set, and the subtree total when it differs from own funding.
+If automatic funding reverses some or all of a repayment, the redistribution
+warning shows how much debt will remain.
 One acknowledgement covers all warnings about available
 funding, capacity and automatic redistribution. Changing the requested move
 or its projected consequences resets that acknowledgement. Editing the
