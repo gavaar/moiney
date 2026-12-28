@@ -231,9 +231,25 @@ describe("pipe wizard saves", () => {
       .rejects.toMatchObject({ data: { code: "PIPE_NOT_FOUND" } });
   });
 
-  it("rejects rules on parents without saving details", async () => {
+  it.each([100, -100, 0])("rejects a capacity edit of %i on roots and inner pipes with children atomically", async capacity => {
+    const { t, auth, root, source } = await setup();
+    await auth.mutation(api.pipes.addPipe, {
+      parentId: source, name: "Child", icon: "pipe", priority: 1, capacity: 100,
+    });
+    const snapshot = () => t.run(ctx => ctx.db.query("pipes").collect());
+    const before = await snapshot();
+    for (const pipeId of [root, source]) {
+      await expect(auth.mutation(api.pipes.updatePipe, { pipeId, capacity, name: "Changed" }))
+        .rejects.toMatchObject({ data: { code: "CAPACITY_REQUIRES_LEAF" } });
+      expect(await snapshot()).toEqual(before);
+    }
+  });
+
+  it.each([undefined, 100])("rejects rules on parents without saving details, with capacity %s", async capacity => {
     const { t, auth, root } = await setup();
-    await expect(auth.mutation(api.pipes.updatePipe, { pipeId: root, name: "Updated", ruleConfig: { rule: "cron", interval: 1, unit: "days", starting: Date.now() } }))
+    await expect(auth.mutation(api.pipes.updatePipe, {
+      pipeId: root, name: "Updated", capacity, ruleConfig: { rule: "cron", interval: 1, unit: "days", starting: Date.now() },
+    }))
       .rejects.toMatchObject({ data: { code: "RULE_REQUIRES_LEAF" } });
     expect(await t.run(ctx => ctx.db.get("pipes", root))).toMatchObject({ name: "Root" });
   });

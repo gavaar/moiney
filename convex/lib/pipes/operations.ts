@@ -189,13 +189,18 @@ export type UpdatePipeRuleCommand = RuleConfiguration & {
   pipeId: Id<"pipes">;
 };
 
-async function assertRuleTopology(ctx: MutationCtx, pipe: Doc<"pipes">, config: RuleConfiguration) {
+async function assertEditTopology(
+  ctx: MutationCtx,
+  pipe: Doc<"pipes">,
+  { capacity, ruleConfig }: Pick<UpdatePipeCommand, "capacity" | "ruleConfig">,
+) {
+  if (capacity === undefined && ruleConfig === undefined) return;
   const child = await ctx.db.query("pipes").withIndex("by_parentId", q => q.eq("parentId", pipe._id)).first();
-  if (config.rule === "self_destruct" && (!pipe.parentId || child)) {
+  if (ruleConfig?.rule === "self_destruct" && (!pipe.parentId || child)) {
     throw new ConvexError({ code: "SELF_DESTRUCT_REQUIRES_CHILD_LEAF" });
   }
-  if (child) throw new ConvexError({ code: "RULE_REQUIRES_LEAF" });
-  if (!pipe.parentId && (config.rule !== "instant_settlement" || config.capUpdateValue !== undefined)) {
+  if (child) throw new ConvexError({ code: ruleConfig ? "RULE_REQUIRES_LEAF" : "CAPACITY_REQUIRES_LEAF" });
+  if (ruleConfig && !pipe.parentId && (ruleConfig.rule !== "instant_settlement" || ruleConfig.capUpdateValue !== undefined)) {
     throw new ConvexError({ code: "ROOT_REQUIRES_INSTANT_SETTLEMENT" });
   }
 }
@@ -212,7 +217,7 @@ export async function updatePipeRuleOperation(
   }
   assertPipeNotDeleting(pipe);
 
-  await assertRuleTopology(ctx, pipe, command);
+  await assertEditTopology(ctx, pipe, { ruleConfig: command });
   const patch = rulePatch(pipe, command, now);
   if (!patch) return null;
   await ctx.db.patch("pipes", command.pipeId, {
@@ -261,8 +266,8 @@ export async function updatePipeOperation(
   if (command.capacity !== undefined) {
     patch.capacity = assertAmountLimit(command.capacity);
   }
+  await assertEditTopology(ctx, pipe, command);
   if (command.ruleConfig !== undefined) {
-    await assertRuleTopology(ctx, pipe, command.ruleConfig);
     Object.assign(patch, rulePatch({ ...pipe, ...patch }, command.ruleConfig, now));
   }
   if (patch.rule === "instant_settlement") {

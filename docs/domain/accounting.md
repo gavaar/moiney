@@ -251,7 +251,9 @@ an effect crossed a rule boundary. New pipes write explicit zero; legacy pipes
 read as zero without a data reset or monetary backfill.
 
 When a leaf gains its first child, its own capacity resets to zero and its
-children determine its total capacity. [Funding mode](#funding-mode) determines
+children determine its total capacity. While it has children, the backend
+rejects edits that include capacity, even if the form opened while it was
+still a leaf. [Funding mode](#funding-mode) determines
 where existing `fed` can move. The new parent keeps its own `spent` and
 `pendingFedAdjustment` until [settlement](#d020-childless-root-settlement).
 
