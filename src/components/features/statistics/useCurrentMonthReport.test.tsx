@@ -35,6 +35,7 @@ it("withholds partial pages, then merges spending, refunds and current pipe capa
     {
       summary: { totalIncomeCents: 1_000, grossSpendingCents: 600, refundCents: 0, spendingTransactionCount: 1, refundTransactionCount: 0, largestSpendingTransactionCents: 600, largestSpendingTransactions: [{ title: "coffee", amountCents: 600 }] },
       pipeSpending: [{ pipeId: "leaf", netSpendingCents: 600 }],
+      funding: [{ pipeId: "root", amountCents: 1_000 }, { pipeId: "root", targetPipeId: "leaf", amountCents: -500 }],
       titleSpending: [{ title: "coffee", count: 1, netSpendingCents: 600 }],
     }
   ];
@@ -42,18 +43,25 @@ it("withholds partial pages, then merges spending, refunds and current pipe capa
   const { result, rerender } = renderHook(() => useCurrentMonthReport());
   expect(result.current.report).toBeUndefined();
   expect(result.current.pipeSpending).toBeUndefined();
+  expect(result.current.funding).toBeUndefined();
   expect(mocks.loadMore).toHaveBeenCalledWith(100);
 
   mocks.results = [
     ...mocks.results, {
       summary: { totalIncomeCents: 0, grossSpendingCents: 200, refundCents: 100, spendingTransactionCount: 1, refundTransactionCount: 1, largestSpendingTransactionCents: 200, largestSpendingTransactions: [{ title: "coffee", amountCents: 200 }] },
       pipeSpending: [{ pipeId: "leaf", netSpendingCents: 100 }],
+      funding: [{ pipeId: "leaf", targetPipeId: "root", amountCents: 500 }],
       titleSpending: [{ title: "coffee", count: 2, netSpendingCents: 100 }],
     }
   ];
   mocks.status = "Exhausted";
   rerender();
   expect(result.current.pipeSpending).toEqual([{ pipeId: "leaf", netSpendingCents: 700 }]);
+  expect(result.current.funding).toEqual([
+    { pipeId: "root", amountCents: 1_000 },
+    { pipeId: "root", targetPipeId: "leaf", amountCents: -500 },
+    { pipeId: "leaf", targetPipeId: "root", amountCents: 500 },
+  ]);
   expect(result.current.report).toMatchObject({
     periodStart: Date.UTC(new Date(periodStart).getUTCFullYear(), new Date(periodStart).getUTCMonth(), 1),
     totalIncomeCents: 1_000,
@@ -74,6 +82,7 @@ it("publishes zero activity as complete empty pipe totals rather than loading", 
   mocks.status = "Exhausted";
   const { result } = renderHook(() => useCurrentMonthReport());
   expect(result.current.pipeSpending).toEqual([]);
+  expect(result.current.funding).toEqual([]);
   expect(result.current.report?.grossSpendingCents).toBe(0);
 });
 
@@ -83,6 +92,7 @@ it("retains the current report and query arguments across an unchanged rerender"
     {
       summary: { totalIncomeCents: 0, grossSpendingCents: 700, refundCents: 0, spendingTransactionCount: 1, refundTransactionCount: 0, largestSpendingTransactionCents: 700 },
       pipeSpending: [],
+      funding: [],
       titleSpending: [],
     }
   ];

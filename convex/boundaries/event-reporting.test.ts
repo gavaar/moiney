@@ -6,6 +6,7 @@ import { api } from "../_generated/api";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { insertHistoryOperation } from "../lib/events/persistence";
+import { monthlyFundingForScope } from "../../domain/statistics/monthlyFunding";
 import { mergeMonthlySpending, mergePipeSpending, mergeTitleSpending, mostRepeatedTransaction, summarizeMonthlySpending } from "../../domain/statistics/monthlySpending";
 
 const eventMonthPage = api.monthlySpendingStats.eventMonthPage;
@@ -34,6 +35,12 @@ describe("Convex boundaries: event monthly reporting", () => {
       });
       await insertHistoryOperation(ctx, { canonicalEvent: { ...base, type: "transaction", value: 100, occurredAt: periodEnd - 0.5 } });
       await insertHistoryOperation(ctx, { canonicalEvent: { ...base, type: "feed", value: 1000 } });
+      await insertHistoryOperation(ctx, {
+        canonicalEvent: { ...base, type: "transfer", targetPipeId: payer, value: 200 },
+        counterpart: { ...base, type: "transfer", pipeId: payer, targetPipeId: source, value: -200 },
+      });
+      await insertHistoryOperation(ctx, { canonicalEvent: { ...base, type: "feed", value: 800, occurredAt: periodEnd } });
+      await insertHistoryOperation(ctx, { canonicalEvent: { ...base, userId: otherId, type: "feed", value: 900 } });
       await insertHistoryOperation(ctx, { canonicalEvent: { userId, pipeId: source, type: "pipe_creation", name: "Source", icon: "wallet", pipeType: "pipe", ancestorIds: [], occurredAt: periodStart } });
       await insertHistoryOperation(ctx, { canonicalEvent: { ...base, type: "transaction", value: -9000, occurredAt: periodEnd } });
       await insertHistoryOperation(ctx, { canonicalEvent: { ...base, type: "transaction", value: -9000, occurredAt: periodStart - 1 } });
@@ -48,7 +55,10 @@ describe("Convex boundaries: event monthly reporting", () => {
       if (result.isDone) break;
       cursor = result.continueCursor;
     }
-    expect(pages).toHaveLength(5);
+    expect(pages).toHaveLength(7);
+    const funding = pages.flatMap(page => page.funding);
+    expect(monthlyFundingForScope(funding, new Set([source]))).toEqual({ receivedCents: 1200, releasedCents: 0, netCents: 1200 });
+    expect(monthlyFundingForScope(funding, new Set([payer]))).toEqual({ receivedCents: 0, releasedCents: 200, netCents: -200 });
     const summary = pages.reduce((total, page) => mergeMonthlySpending(total, page.summary), summarizeMonthlySpending([]));
     expect(summary).toMatchObject({ totalIncomeCents: 1000, grossSpendingCents: 500, refundCents: 100, spendingTransactionCount: 1, refundTransactionCount: 1, largestSpendingTransactionCents: 500 });
     expect(mergePipeSpending(...pages.map(page => page.pipeSpending))).toEqual([{ pipeId: source, netSpendingCents: 400 }]);

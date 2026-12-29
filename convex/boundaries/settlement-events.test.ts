@@ -233,7 +233,12 @@ describe("Convex boundaries: settlement history", () => {
     const result = await auth.query(api.monthlySpendingStats.eventMonthPage, {
       periodStart: Date.UTC(2026, 9, 1), paginationOpts: { numItems: 100, cursor: null },
     });
-    expect(result.page).toEqual([{ summary: expect.objectContaining({ totalIncomeCents: 0, grossSpendingCents: 0, refundCents: 0, spendingTransactionCount: 0, refundTransactionCount: 0 }), pipeSpending: [], titleSpending: [] }]);
+    expect(result.page).toEqual([{
+      summary: expect.objectContaining({ totalIncomeCents: 0, grossSpendingCents: 0, refundCents: 0, spendingTransactionCount: 0, refundTransactionCount: 0 }),
+      pipeSpending: [],
+      titleSpending: [],
+      funding: [],
+    }]);
   });
 
   it.each([false, true])("preserves or removes settlement history with pipe deletion (discard: %s)", async deleteTransactions => {

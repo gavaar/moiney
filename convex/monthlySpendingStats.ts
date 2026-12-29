@@ -18,6 +18,7 @@ import { capturedMonth } from "./lib/monthlyCapture";
 import { loadAccountPipes } from "./lib/pipes/snapshot";
 import { projectPipeCatalog } from "./lib/pipes";
 import { summarizeMonthlyEventSpending } from "../domain/statistics/eventSpending";
+import { monthlyFundingEntries } from "../domain/statistics/monthlyFunding";
 import { historyEventFromDocument } from "./lib/events/persistence";
 
 const USER_PAGE_SIZE = 50;
@@ -100,7 +101,12 @@ export const listMine = query({
 export const eventMonthPage = query({
   args: { periodStart: v.number(), paginationOpts: paginationOptsValidator },
   returns: v.object({
-    page: v.array(v.object({ summary: summaryValidator, pipeSpending: v.array(pipeSpendingValidator), titleSpending: v.array(titleSpendingValidator) })),
+    page: v.array(v.object({
+      summary: summaryValidator,
+      pipeSpending: v.array(pipeSpendingValidator),
+      titleSpending: v.array(titleSpendingValidator),
+      funding: v.array(v.object({ pipeId: v.string(), targetPipeId: v.optional(v.string()), amountCents: v.number() })),
+    })),
     isDone: v.boolean(),
     continueCursor: v.string(),
   }),
@@ -115,8 +121,9 @@ export const eventMonthPage = query({
     const events = await ctx.db.query("events")
       .withIndex("by_userId_occurredAt", q => q.eq("userId", userId).gte("occurredAt", args.periodStart).lt("occurredAt", end))
       .paginate(args.paginationOpts);
+    const entries = events.page.map(historyEventFromDocument);
     return {
-      page: [summarizeMonthlyEventSpending(events.page.map(historyEventFromDocument))],
+      page: [{ ...summarizeMonthlyEventSpending(entries), funding: monthlyFundingEntries(entries) }],
       isDone: events.isDone,
       continueCursor: events.continueCursor,
     };

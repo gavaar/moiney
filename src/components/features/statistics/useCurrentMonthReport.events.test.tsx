@@ -66,10 +66,12 @@ it("publishes event-derived live metrics only after all pages, independently of 
   mocks.status = "CanLoadMore";
   const { result, rerender } = renderHook(() => useCurrentMonthReport());
   expect(result.current.report).toBeUndefined();
+  expect(result.current.funding).toBeUndefined();
 
   mocks.pages.set(getFunctionName(api.monthlySpendingStats.eventMonthPage), pages);
   mocks.status = "Exhausted";
   rerender();
+  expect(result.current.funding).toEqual([{ pipeId: root, amountCents: 1500 }]);
   expect(result.current.report).toMatchObject({
     totalIncomeCents: 1500,
     grossSpendingCents: 800,

@@ -16,7 +16,7 @@ import { PipeBars } from "./components/PipeBars";
 import { StatisticsRow } from "./components/StatisticsRow";
 import { AddChildPipeButton } from "./components/AddChildPipeButton";
 import { useRuleClock } from "@features/pipes/rules/use-rule-clock";
-import { useMonthlyPipeSpending } from "@features/statistics/useMonthlyPipeSpending";
+import { useMonthlyPipeActivity } from "@features/statistics/useMonthlyPipeActivity";
 
 type DetailsTab = "stats" | "latest";
 const initialDetails: { value: DetailsTab; expanded: boolean } = { value: "stats", expanded: true };
@@ -53,7 +53,7 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
     return () => { activeExpensePipeId.current = null; };
   }, [expensePipeId, focused]);
   const ruleNow = useRuleClock(Boolean(selectedPipe));
-  const monthlySpent = useMonthlyPipeSpending(selectedId ?? null, ruleNow);
+  const monthlyActivity = useMonthlyPipeActivity(selectedId ?? null, ruleNow);
 
   const handleSelectPipe = useCallback(
     (id: PipeModel["id"]) => selectPipe([...selectedPipePath, id]),
@@ -130,7 +130,7 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
                 <View className="px-[20px]">
                   <StatisticsRow
                     {...balances}
-                    monthlySpent={monthlySpent}
+                    monthlySpent={monthlyActivity?.netSpendingCents}
                     coverage={coverage}
                     coverageProvided={coverageProvided}
                     rule={selectedPipe?.rule}

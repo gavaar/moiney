@@ -22,9 +22,13 @@ export function useCurrentMonthReport() {
     if (status === "CanLoadMore") loadMore(100);
   }, [status, loadMore]);
 
-  const pipeSpending = useMemo(() => status === "Exhausted"
-    ? mergePipeSpending(...results.map((page) => page.pipeSpending))
-    : undefined, [status, results]);
+  const { pipeSpending, funding } = useMemo(() => {
+    if (status !== "Exhausted") return {};
+    return {
+      pipeSpending: mergePipeSpending(...results.map(page => page.pipeSpending)),
+      funding: results.flatMap(page => page.funding),
+    };
+  }, [status, results]);
 
   const report = useMemo<MonthlySpendingStat | undefined>(() => {
     if (!allPipes || !pipeSpending) return undefined;
@@ -41,5 +45,5 @@ export function useCurrentMonthReport() {
     };
   }, [allPipes, pipeSpending, results, periodStart]);
 
-  return { report, pipeSpending };
+  return { report, pipeSpending, funding };
 }

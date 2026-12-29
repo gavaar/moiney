@@ -59,6 +59,7 @@ vi.mock("@features/statistics/CurrentMonthReportContext", () => ({
     return {
       report: { periodStart: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) },
       pipeSpending: mockMonthlySpending,
+      funding: [],
     };
   },
 }));

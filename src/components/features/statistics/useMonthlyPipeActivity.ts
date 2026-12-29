@@ -6,10 +6,11 @@ import { getSubtreePipeIds } from "@features/pipes/data/subtree";
 import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import { readDeletedPipes, type DeletedPipeEntry } from "@features/pipes/data/deletedPipes";
 import { preservedPipeScope } from "@domain/pipes/preservedScope";
+import { monthlyFundingForScope } from "@domain/statistics/monthlyFunding";
 import { useCurrentMonthReportContext } from "./CurrentMonthReportContext";
 
-export function useMonthlyPipeSpending(pipeId: PipeModel["id"] | null, now: number): number | undefined {
-  const { report, pipeSpending } = useCurrentMonthReportContext();
+export function useMonthlyPipeActivity(pipeId: PipeModel["id"] | null, now: number) {
+  const { report, pipeSpending, funding } = useCurrentMonthReportContext();
   const { childrenByParent, isLoading } = usePipeCatalog();
   const client = useConvex();
   const head = useQuery(api.events.deletedPipes, pipeId ? { limit: 100 } : "skip");
@@ -33,7 +34,10 @@ export function useMonthlyPipeSpending(pipeId: PipeModel["id"] | null, now: numb
   const deleted = head?.isDone ? head.events : catalog?.head === head ? catalog?.entries : undefined;
   const date = new Date(now);
   const periodStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-  if (!pipeId || isLoading || !pipeSpending || !deleted || report?.periodStart !== periodStart) return undefined;
+  if (!pipeId || isLoading || !pipeSpending || !funding || !deleted || report?.periodStart !== periodStart) return undefined;
   const scope = preservedPipeScope<string>(getSubtreePipeIds(childrenByParent, pipeId) ?? [], deleted);
-  return pipeSpending.reduce((total, entry) => total + (scope.has(entry.pipeId) ? entry.netSpendingCents : 0), 0);
+  return {
+    netSpendingCents: pipeSpending.reduce((total, entry) => total + (scope.has(entry.pipeId) ? entry.netSpendingCents : 0), 0),
+    funding: monthlyFundingForScope(funding, scope),
+  };
 }

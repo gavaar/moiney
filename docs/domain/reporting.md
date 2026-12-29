@@ -51,6 +51,18 @@ It also shows the funding balance before settlement as
 This figure precedes coverage, [transfers to the parent](accounting.md#d008-rule-execution-and-cap-update)
 and automatic redistribution.
 
+Monthly net funding is the amount received minus the amount released across
+the selected subtree's boundary. The live UTC month includes the selected pipe,
+its descendants and deleted descendants with retained ancestry. Exclude both
+sides of a movement within this scope from received and released totals.
+A movement across the boundary and its reversal count separately, even when
+their net is zero.
+
+Use the [signed funding entries](events.md#entry-types-and-financial-meaning)
+from the complete live report. Feeds and transfers use their chosen dates.
+Allocations use execution time, so a backdated feed can fund a child in a
+later month. Frozen monthly summaries do not store per-pipe funding.
+
 Average daily spending uses net logical spending from the shared live monthly
 report, not the settlement-tracked `spent` balance. It includes the selected pipe,
 current descendants, and preserved deleted descendants identified by retained

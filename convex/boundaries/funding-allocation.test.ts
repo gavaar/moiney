@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../_generated/api";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { monthlyFundingForScope } from "../../domain/statistics/monthlyFunding";
 
 afterEach(() => vi.useRealTimers());
 
@@ -246,6 +247,9 @@ it("records the requested allocation at execution time even when automatic fundi
   });
   expect(report.page[0].summary).toMatchObject({ grossSpendingCents: 0, spendingTransactionCount: 0, totalIncomeCents: 0 });
   expect(report.page[0].pipeSpending).toEqual([]);
+  const { funding } = report.page[0];
+  expect(monthlyFundingForScope(funding, new Set([sibling]))).toEqual({ receivedCents: 90, releasedCents: 90, netCents: 0 });
+  expect(monthlyFundingForScope(funding, new Set([root, sibling]))).toEqual({ receivedCents: 0, releasedCents: 0, netCents: 0 });
 });
 
 it("keeps allocations immutable and separate from transaction actions and corrections", async () => {
