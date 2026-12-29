@@ -34,7 +34,7 @@ it("withholds partial pages, then merges spending, refunds and current pipe capa
   mocks.results = [
     {
       summary: { totalIncomeCents: 1_000, grossSpendingCents: 600, refundCents: 0, spendingTransactionCount: 1, refundTransactionCount: 0, largestSpendingTransactionCents: 600, largestSpendingTransactions: [{ title: "coffee", amountCents: 600 }] },
-      pipeSpending: [{ pipeId: "leaf", netSpendingCents: 600 }],
+      pipeSpending: [{ pipeId: "leaf", netSpendingCents: 600, externallyPaidCents: 600 }],
       funding: [{ pipeId: "root", amountCents: 1_000 }, { pipeId: "root", targetPipeId: "leaf", amountCents: -500 }],
       titleSpending: [{ title: "coffee", count: 1, netSpendingCents: 600 }],
     }
@@ -49,14 +49,14 @@ it("withholds partial pages, then merges spending, refunds and current pipe capa
   mocks.results = [
     ...mocks.results, {
       summary: { totalIncomeCents: 0, grossSpendingCents: 200, refundCents: 100, spendingTransactionCount: 1, refundTransactionCount: 1, largestSpendingTransactionCents: 200, largestSpendingTransactions: [{ title: "coffee", amountCents: 200 }] },
-      pipeSpending: [{ pipeId: "leaf", netSpendingCents: 100 }],
+      pipeSpending: [{ pipeId: "leaf", netSpendingCents: 100, externallyPaidCents: -100 }],
       funding: [{ pipeId: "leaf", targetPipeId: "root", amountCents: 500 }],
       titleSpending: [{ title: "coffee", count: 2, netSpendingCents: 100 }],
     }
   ];
   mocks.status = "Exhausted";
   rerender();
-  expect(result.current.pipeSpending).toEqual([{ pipeId: "leaf", netSpendingCents: 700 }]);
+  expect(result.current.pipeSpending).toEqual([{ pipeId: "leaf", netSpendingCents: 700, externallyPaidCents: 500 }]);
   expect(result.current.funding).toEqual([
     { pipeId: "root", amountCents: 1_000 },
     { pipeId: "root", targetPipeId: "leaf", amountCents: -500 },

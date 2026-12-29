@@ -1,3 +1,4 @@
+import { assertSafeAmount } from "../money";
 import { canonicalizeTransactionTitle } from "../transactions/identity";
 
 export type MonthlySpendingSummary = {
@@ -47,7 +48,8 @@ export function mostRepeatedTransaction(totals: TitleSpending[]): TitleSpending 
   )[0] ?? null;
 }
 
-export type PipeSpending = { pipeId: string; netSpendingCents: number };
+export type PipeSpending = { pipeId: string; netSpendingCents: number; externallyPaidCents?: number };
+export type MonthlySpendingTotals = { netSpendingCents: number; externallyPaidCents: number };
 export type MonthlyOffender = {
   pipeId: string;
   name: string;
@@ -84,20 +86,39 @@ export function rankMonthlyOffenders(
 }
 
 export function monthlyPipeSpending(transactions: (SpendingTransaction & { from?: string; paidFrom?: string })[]): PipeSpending[] {
-  const totals = new Map<string, number>();
+  const entries: PipeSpending[] = [];
   for (const transaction of transactions) {
     if (transaction.kind !== "expense" || !transaction.from) continue;
-    totals.set(transaction.from, (totals.get(transaction.from) ?? 0) - transaction.value);
+    entries.push({
+      pipeId: transaction.from,
+      netSpendingCents: -transaction.value,
+      externallyPaidCents: transaction.paidFrom === undefined ? 0 : -transaction.value,
+    });
   }
-  return Array.from(totals, ([pipeId, netSpendingCents]) => ({ pipeId, netSpendingCents }));
+  return mergePipeSpending(entries);
+}
+
+function addSpending(total: MonthlySpendingTotals, entry: PipeSpending) {
+  total.netSpendingCents = assertSafeAmount(total.netSpendingCents + entry.netSpendingCents);
+  total.externallyPaidCents = assertSafeAmount(total.externallyPaidCents + (entry.externallyPaidCents ?? 0));
 }
 
 export function mergePipeSpending(...pages: PipeSpending[][]): PipeSpending[] {
-  const totals = new Map<string, number>();
-  for (const page of pages) for (const { pipeId, netSpendingCents } of page) {
-    totals.set(pipeId, (totals.get(pipeId) ?? 0) + netSpendingCents);
+  const totals = new Map<string, MonthlySpendingTotals>();
+  for (const page of pages) for (const entry of page) {
+    const total = totals.get(entry.pipeId) ?? { netSpendingCents: 0, externallyPaidCents: 0 };
+    addSpending(total, entry);
+    totals.set(entry.pipeId, total);
   }
-  return Array.from(totals, ([pipeId, netSpendingCents]) => ({ pipeId, netSpendingCents }));
+  return Array.from(totals, ([pipeId, total]) => ({ pipeId, ...total }));
+}
+
+export function monthlySpendingForScope(entries: readonly PipeSpending[], scope: ReadonlySet<string>): MonthlySpendingTotals {
+  const total = { netSpendingCents: 0, externallyPaidCents: 0 };
+  for (const entry of entries) {
+    if (scope.has(entry.pipeId)) addSpending(total, entry);
+  }
+  return total;
 }
 
 export function mergeMonthlySpending(a: MonthlySpendingSummary, b: MonthlySpendingSummary): MonthlySpendingSummary {

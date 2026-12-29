@@ -119,7 +119,7 @@ it("attributes ordinary and pay-by-transfer expenses once to their logical leaf"
     { kind: "expense", value: 200, from: "groceries", paidFrom: "bank" },
     { kind: "transfer", value: -800, from: "wallet" },
     { kind: "feed", value: 1_000 },
-  ])).toEqual([{ pipeId: "groceries", netSpendingCents: 500 }]);
+  ])).toEqual([{ pipeId: "groceries", netSpendingCents: 500, externallyPaidCents: 500 }]);
 });
 
 it("summarizes root feed and boiler balances without double-counting children", () => {

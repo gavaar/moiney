@@ -3,11 +3,12 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "@convex/_generated/dataModel";
 import type { FundingEntry } from "@domain/statistics/monthlyFunding";
+import type { PipeSpending } from "@domain/statistics/monthlySpending";
 import { useMonthlyPipeActivity } from "./useMonthlyPipeActivity";
 
 const mocks = vi.hoisted(() => ({
   funding: [] as FundingEntry[],
-  spending: undefined as { pipeId: string; netSpendingCents: number }[] | undefined,
+  spending: undefined as PipeSpending[] | undefined,
   periodStart: Date.UTC(2026, 6, 1),
   head: undefined as { events: { pipeId: string; ancestorIds: string[] }[]; cursor: string | null; isDone: boolean } | undefined,
   query: vi.fn(),
@@ -46,9 +47,9 @@ it("waits for complete monthly totals and ancestry, then includes live and delet
   mocks.spending = [
     { pipeId: "root", netSpendingCents: 100 },
     { pipeId: "child", netSpendingCents: 200 },
-    { pipeId: "grandchild", netSpendingCents: -50 },
-    { pipeId: "deleted", netSpendingCents: 300 },
-    { pipeId: "unrelated", netSpendingCents: 900 },
+    { pipeId: "grandchild", netSpendingCents: -50, externallyPaidCents: -50 },
+    { pipeId: "deleted", netSpendingCents: 300, externallyPaidCents: 200 },
+    { pipeId: "unrelated", netSpendingCents: 900, externallyPaidCents: 900 },
   ];
   mocks.funding = [
     { pipeId: "root", amountCents: 500 },
@@ -70,6 +71,7 @@ it("waits for complete monthly totals and ancestry, then includes live and delet
   rerender();
   expect(result.current).toEqual({
     netSpendingCents: 550,
+    externallyPaidCents: 150,
     funding: { receivedCents: 500, releasedCents: 200, netCents: 300 },
   });
   mocks.spending = [];
@@ -77,6 +79,7 @@ it("waits for complete monthly totals and ancestry, then includes live and delet
   rerender();
   expect(result.current).toEqual({
     netSpendingCents: 0,
+    externallyPaidCents: 0,
     funding: { receivedCents: 0, releasedCents: 0, netCents: 0 },
   });
 });

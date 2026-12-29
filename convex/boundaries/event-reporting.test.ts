@@ -61,7 +61,9 @@ describe("Convex boundaries: event monthly reporting", () => {
     expect(monthlyFundingForScope(funding, new Set([payer]))).toEqual({ receivedCents: 0, releasedCents: 200, netCents: -200 });
     const summary = pages.reduce((total, page) => mergeMonthlySpending(total, page.summary), summarizeMonthlySpending([]));
     expect(summary).toMatchObject({ totalIncomeCents: 1000, grossSpendingCents: 500, refundCents: 100, spendingTransactionCount: 1, refundTransactionCount: 1, largestSpendingTransactionCents: 500 });
-    expect(mergePipeSpending(...pages.map(page => page.pipeSpending))).toEqual([{ pipeId: source, netSpendingCents: 400 }]);
+    expect(mergePipeSpending(...pages.map(page => page.pipeSpending))).toEqual([
+      { pipeId: source, netSpendingCents: 400, externallyPaidCents: 500 },
+    ]);
     expect(mostRepeatedTransaction(mergeTitleSpending(...pages.map(page => page.titleSpending)))).toEqual({ title: "lunch", count: 2, netSpendingCents: 400 });
     expect(await t.run(ctx => ctx.db.query("monthlySpendingStats").collect())).toEqual([]);
   });

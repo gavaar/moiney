@@ -7,6 +7,7 @@ import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import { readDeletedPipes, type DeletedPipeEntry } from "@features/pipes/data/deletedPipes";
 import { preservedPipeScope } from "@domain/pipes/preservedScope";
 import { monthlyFundingForScope } from "@domain/statistics/monthlyFunding";
+import { monthlySpendingForScope } from "@domain/statistics/monthlySpending";
 import { useCurrentMonthReportContext } from "./CurrentMonthReportContext";
 
 export function useMonthlyPipeActivity(pipeId: PipeModel["id"] | null, now: number) {
@@ -37,7 +38,7 @@ export function useMonthlyPipeActivity(pipeId: PipeModel["id"] | null, now: numb
   if (!pipeId || isLoading || !pipeSpending || !funding || !deleted || report?.periodStart !== periodStart) return undefined;
   const scope = preservedPipeScope<string>(getSubtreePipeIds(childrenByParent, pipeId) ?? [], deleted);
   return {
-    netSpendingCents: pipeSpending.reduce((total, entry) => total + (scope.has(entry.pipeId) ? entry.netSpendingCents : 0), 0),
+    ...monthlySpendingForScope(pipeSpending, scope),
     funding: monthlyFundingForScope(funding, scope),
   };
 }

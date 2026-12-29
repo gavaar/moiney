@@ -35,11 +35,12 @@ it("publishes event-derived live metrics only after all pages, independently of 
     const userId = await ctx.db.insert("users", { username: "live", email: "live@example.com", password: "hash" });
     const fields = { userId, name: "Root", icon: "wallet", priority: 0, capacity: 0, fed: 2000, spent: 0 };
     const root = await ctx.db.insert("pipes", fields);
+    const payer = await ctx.db.insert("pipes", { ...fields, name: "Other account", fed: 0 });
     const leaf = await ctx.db.insert("pipes", { ...fields, name: "Groceries", parentId: root, capacity: 500, fed: 500 });
     const base = { userId, pipeId: leaf, title: "lunch", occurredAt: mocks.periodStart };
     await insertHistoryOperation(ctx, {
-      canonicalEvent: { ...base, type: "third_party_transaction", targetPipeId: root, value: -800 },
-      counterpart: { ...base, pipeId: root, type: "transaction", targetPipeId: leaf, value: 800 },
+      canonicalEvent: { ...base, type: "third_party_transaction", targetPipeId: payer, value: -800 },
+      counterpart: { ...base, pipeId: payer, type: "transaction", targetPipeId: leaf, value: 800 },
     });
     await insertHistoryOperation(ctx, { canonicalEvent: { ...base, type: "transaction", value: 100 } });
     await insertHistoryOperation(ctx, { canonicalEvent: { ...base, pipeId: root, type: "feed", value: 1500 } });
@@ -72,6 +73,7 @@ it("publishes event-derived live metrics only after all pages, independently of 
   mocks.status = "Exhausted";
   rerender();
   expect(result.current.funding).toEqual([{ pipeId: root, amountCents: 1500 }]);
+  expect(result.current.pipeSpending).toEqual([{ pipeId: leaf, netSpendingCents: 700, externallyPaidCents: 800 }]);
   expect(result.current.report).toMatchObject({
     totalIncomeCents: 1500,
     grossSpendingCents: 800,

@@ -110,6 +110,20 @@ length, even when execution is delayed. A missing start or a period with no
 countable days leaves elapsed progress unavailable. A known deadline still
 determines remaining days.
 
+The current balance is always `fed - spent`. Pending adjustments affect
+settlement and stay out of current spending power. Timed and self-destruct
+leaves use `fed` as the period budget and `spent` as period spending.
+
+Calendar periods use the subtree's net logical spending for the month,
+including retained deleted descendants. Derive the budget by adding the
+month's locally paid net spending to the [settlement balance](accounting.md#d008-rule-execution-and-cap-update)
+before coverage or redistribution. Locally paid net spending equals total
+net spending minus the signed portion paid or refunded through another tree.
+This keeps external payments in spending progress without changing the budget
+when their pending adjustments clear. Funding changes still change the budget.
+Until the live report is complete, only the current balance is available for
+calendar periods.
+
 ## D016: Monthly Spending Statistics
 
 Status: Implemented

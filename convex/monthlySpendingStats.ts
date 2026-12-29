@@ -24,7 +24,11 @@ import { historyEventFromDocument } from "./lib/events/persistence";
 const USER_PAGE_SIZE = 50;
 const REPORT_PAGE_SIZE = 100;
 const MAX_MONTHLY_REPORTS = 24;
-const pipeSpendingValidator = v.object({ pipeId: v.string(), netSpendingCents: v.number() });
+const pipeSpendingValidator = v.object({
+  pipeId: v.string(),
+  netSpendingCents: v.number(),
+  externallyPaidCents: v.optional(v.number()),
+});
 const titleSpendingValidator = v.object({ title: v.string(), count: v.number(), netSpendingCents: v.number() });
 const largestSpendingTransactionValidator = v.object({ title: v.string(), amountCents: v.number() });
 const offenderValidator = v.object({
