@@ -4,6 +4,7 @@ import { act, render as renderComponent, screen, waitFor, within } from "@testin
 import { useState, type ComponentProps, type ComponentPropsWithRef, type ReactNode } from "react";
 import { Keyboard, TextInput, type KeyboardEvent, type LayoutChangeEvent, type ScrollViewProps } from "react-native";
 import { colors } from "@/lib/styles";
+import type { FundingEntry } from "@domain/statistics/monthlyFunding";
 import { ModalShell } from "@ui/Modal";
 import { ConfirmModalProvider } from "@ui/ConfirmModal";
 import userEvent from "@testing-library/user-event";
@@ -52,6 +53,7 @@ afterEach(() => {
 const mockAddPipe = vi.fn();
 const mockConvexQuery = vi.fn();
 let mockMonthlySpending: { pipeId: string; netSpendingCents: number }[] = [];
+let mockMonthlyFunding: FundingEntry[] = [];
 
 vi.mock("@features/statistics/CurrentMonthReportContext", () => ({
   useCurrentMonthReportContext: () => {
@@ -59,7 +61,7 @@ vi.mock("@features/statistics/CurrentMonthReportContext", () => ({
     return {
       report: { periodStart: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) },
       pipeSpending: mockMonthlySpending,
-      funding: [],
+      funding: mockMonthlyFunding,
     };
   },
 }));
@@ -172,6 +174,7 @@ describe("InnerPipesScreen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockMonthlySpending = [];
+    mockMonthlyFunding = [];
   });
 
   it("shows Stats below the pipe list and opens the existing recent subtree history in Latest", async () => {
@@ -354,12 +357,13 @@ describe("InnerPipesScreen", () => {
     expect(screen.getByDisplayValue("today")).toBe(repeat);
   });
 
-  it("uses the live monthly report for pace and full capacity for a six-month rule", () => {
+  it("shows monthly funding and spending alongside full capacity for a six-month rule", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 6, 15, 12));
     try {
       const pipe = { ...childPipe1, spent: 0, rule: "cron", capUpdateValue: 60000, cronInterval: { interval: 6, unit: "months" } };
       mockMonthlySpending = [{ pipeId: pipe.id, netSpendingCents: 45000 }];
+      mockMonthlyFunding = [{ pipeId: pipe.id, targetPipeId: "owner", amountCents: 10000 }];
       mockUsePipeSelection.mockReturnValue({
         ...baseMock,
         selectedPipePath: [pipe.id],
@@ -369,6 +373,7 @@ describe("InnerPipesScreen", () => {
       });
       render(<InnerPipesScreen />);
       expect(screen.getByRole("button", { name: "Spent this month per day, 30.00" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Monthly net funding, +100.00" })).toBeDefined();
       expect(screen.getByRole("button", { name: "Remaining capacity, 1,000.00" })).toBeDefined();
       expect(screen.getByRole("button", { name: "Accumulated allowance, 33.87" })).toBeDefined();
     } finally {

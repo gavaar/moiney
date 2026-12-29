@@ -3,13 +3,15 @@ import { Pressable, Text, useWindowDimensions, View, type ViewInstance } from "r
 import { Popover } from "@ui/Popover";
 import { Icon, type IconName } from "@ui/Icon";
 import { cn, colors } from "@/lib/styles";
-import { formatAmount } from "@/lib/format";
+import { formatAmount, formatSignedAmount } from "@/lib/format";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import { MonthlyTargetDetails } from "./components/MonthlyTargetDetails/MonthlyTargetDetails";
+import { MonthlyFundingDetails } from "./components/MonthlyFundingDetails/MonthlyFundingDetails";
 import { capacityComparison, repaymentProgress } from "./capacity-comparison";
 import { RemainingCapacityDetails } from "./components/RemainingCapacityDetails/RemainingCapacityDetails";
 import { CoverageDetails, CoverageProvidedDetails } from "./CoverageDetails";
 import { monthlySpendingProgress } from "@domain/statistics/monthlySpendingProgress";
+import type { MonthlyFunding } from "@domain/statistics/monthlyFunding";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GRID_GAP = 8;
@@ -30,15 +32,11 @@ type Props = Pick<PipeModel,
   "fed" | "spent" | "capacity" | "pendingFedAdjustment" | "sourceType" | "contributedFed" | "rule" | "cronNextDate"
 > & {
   monthlySpent: number | undefined;
+  monthlyFunding: MonthlyFunding | undefined;
   coverage?: Omit<ComponentProps<typeof CoverageDetails>, "source">;
   coverageProvided?: Omit<ComponentProps<typeof CoverageProvidedDetails>, "donor">;
   now: number;
 };
-
-function formatSignedAmount(value: number): string {
-  const formatted = formatAmount(Math.round(value));
-  return value > 0 ? `+${formatted}` : formatted;
-}
 
 function formatGrowthPercentage(value: number): string {
   const rounded = Number(value.toFixed(2));
@@ -50,6 +48,7 @@ export function StatisticsRow({
   fed,
   spent,
   monthlySpent,
+  monthlyFunding,
   capacity,
   pendingFedAdjustment = 0,
   sourceType,
@@ -106,6 +105,13 @@ export function StatisticsRow({
         },
       ]
       : []),
+    {
+      displayValue: monthlyFunding ? formatSignedAmount(monthlyFunding.netCents) : "Loading",
+      title: "Monthly net funding",
+      description: <MonthlyFundingDetails funding={monthlyFunding} />,
+      icon: "cash-outline",
+      id: "monthlyFunding",
+    },
     {
       displayValue: pace ? formatAmount(Math.round(pace.dailyAverageCents)) : "Loading",
       title: capacity > 0 ? "Spent this month per day" : "Daily net spending",

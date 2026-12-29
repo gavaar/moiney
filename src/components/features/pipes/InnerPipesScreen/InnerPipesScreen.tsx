@@ -131,6 +131,7 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
                   <StatisticsRow
                     {...balances}
                     monthlySpent={monthlyActivity?.netSpendingCents}
+                    monthlyFunding={monthlyActivity?.funding}
                     coverage={coverage}
                     coverageProvided={coverageProvided}
                     rule={selectedPipe?.rule}

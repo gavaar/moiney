@@ -2,6 +2,7 @@ import { eventFundingCents, type HistoryEvent } from "../events";
 import { assertSafeAmount } from "../money";
 
 export type FundingEntry = { pipeId: string; targetPipeId?: string; amountCents: number };
+export type MonthlyFunding = { receivedCents: number; releasedCents: number; netCents: number };
 
 export function monthlyFundingEntries(events: readonly HistoryEvent[]): FundingEntry[] {
   const entries: FundingEntry[] = [];
@@ -12,7 +13,7 @@ export function monthlyFundingEntries(events: readonly HistoryEvent[]): FundingE
   return entries;
 }
 
-export function monthlyFundingForScope(entries: readonly FundingEntry[], scope: ReadonlySet<string>) {
+export function monthlyFundingForScope(entries: readonly FundingEntry[], scope: ReadonlySet<string>): MonthlyFunding {
   let receivedCents = 0;
   let releasedCents = 0;
   for (const { pipeId, targetPipeId, amountCents } of entries) {

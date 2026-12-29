@@ -1,20 +1,7 @@
 import { Text, View } from "react-native";
 import { availableFunding, fundingShortfall } from "@domain/pipes";
-import { formatAmount } from "@/lib/format";
-import { colors } from "@/lib/styles";
-import { Icon, safeIconName, type IconName } from "@ui/Icon";
-
-function AmountRow({ label, value, highlighted = false, icon }: { label: string; value: number; highlighted?: boolean; icon?: IconName }) {
-  return (
-    <View accessible accessibilityLabel={`${label}, ${formatAmount(value)}`} className="flex-row items-start justify-between gap-1">
-      {icon ? <Icon name={icon} size={12} color={colors.text} /> : null}
-      <Text className="text-text text-sm flex-1">{label}</Text>
-      <Text className={highlighted ? "text-warning text-sm" : "text-text text-sm"}>
-        {formatAmount(value)}
-      </Text>
-    </View>
-  );
-}
+import { safeIconName } from "@ui/Icon";
+import { AmountRow } from "./components/AmountRow/AmountRow";
 
 type CoverageProps = {
   source: { fed: number; spent: number; pendingFedAdjustment: number };

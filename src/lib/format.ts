@@ -10,3 +10,8 @@ export function formatAmount(value: number): string {
   }
   return MONEY_FORMATTER.format(value / 100);
 }
+
+export function formatSignedAmount(value: number): string {
+  const formatted = formatAmount(value);
+  return value > 0 ? `+${formatted}` : formatted;
+}

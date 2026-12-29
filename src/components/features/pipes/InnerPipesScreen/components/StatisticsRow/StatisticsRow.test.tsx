@@ -26,6 +26,7 @@ const baseProps = {
   fed: 100000,
   spent: 40000,
   monthlySpent: 40000,
+  monthlyFunding: { receivedCents: 0, releasedCents: 0, netCents: 0 },
   capacity: 90000,
 };
 
@@ -89,6 +90,35 @@ describe("StatisticsRow", () => {
   it("shows a negative remaining capacity amount after exceeding the target", () => {
     renderStatistics({ spent: 100000 });
     expect(screen.getByRole("button", { name: "Remaining capacity, -100.00" })).toBeDefined();
+  });
+
+  it.each([
+    { capacity: 0, receivedCents: 10000, releasedCents: 10000, netCents: 0, net: "0.00", released: "100.00" },
+    { capacity: -100000, receivedCents: 10000, releasedCents: 12500, netCents: -2500, net: "-25.00", released: "125.00" },
+  ])("breaks down monthly net funding of $net even when movements cancel out", ({ capacity, receivedCents, releasedCents, netCents, net, released }) => {
+    renderStatistics({ capacity, monthlyFunding: { receivedCents, releasedCents, netCents } });
+    fireEvent.click(screen.getByRole("button", { name: `Monthly net funding, ${net}` }));
+    const details = within(screen.getByTestId("popover"));
+    expect(details.getByLabelText("Received, 100.00")).toBeDefined();
+    expect(details.getByLabelText(`Released, ${released}`)).toBeDefined();
+    expect(details.getByLabelText(`Net funding, ${net}`)).toBeDefined();
+  });
+
+  it("keeps the boiler funding breakdown open as the report loads and updates", () => {
+    const props = { ...baseProps, now: Date.UTC(2026, 6, 1), sourceType: "boiler" as const };
+    const { rerender } = render(<StatisticsRow {...props} monthlyFunding={undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "Monthly net funding, Loading" }));
+    expect(screen.getByText("Loading monthly funding…")).toBeDefined();
+    expect(screen.queryByLabelText(/Received,/)).toBeNull();
+
+    rerender(<StatisticsRow {...props} />);
+    expect(screen.getByLabelText("Net funding, 0.00")).toBeDefined();
+    expect(screen.getByLabelText("Received, 0.00")).toBeDefined();
+
+    rerender(<StatisticsRow {...props} monthlyFunding={{ receivedCents: 15000, releasedCents: 5000, netCents: 10000 }} />);
+    expect(screen.getByLabelText("Net funding, +100.00")).toBeDefined();
+    expect(screen.getByLabelText("Received, 150.00")).toBeDefined();
+    expect(screen.getByLabelText("Released, 50.00")).toBeDefined();
   });
 
   it("calculates StMpD over elapsed days and explains its denominator", () => {
