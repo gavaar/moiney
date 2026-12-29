@@ -10,6 +10,8 @@ export type CronInterval = {
 
 export type PipeModel = {
   id: Id<"pipes">;
+  createdAt?: number;
+  balancePeriodStart?: number;
   parentId?: Id<"pipes">;
   contingencyPipeId?: Id<"pipes">;
   name: string;
@@ -33,6 +35,7 @@ export type PipeModel = {
 export function normalizePipe(pipe: Doc<"pipes">): PipeModel {
   const normalized: PipeModel = {
     id: pipe._id,
+    createdAt: pipe._creationTime,
     name: pipe.name,
     icon: pipe.icon,
     priority: pipe.priority,
@@ -42,6 +45,7 @@ export function normalizePipe(pipe: Doc<"pipes">): PipeModel {
   };
 
   if (pipe.parentId !== undefined) normalized.parentId = pipe.parentId;
+  if (pipe.balancePeriodStart !== undefined) normalized.balancePeriodStart = pipe.balancePeriodStart;
   if (pipe.fundingMode !== undefined) normalized.fundingMode = pipe.fundingMode;
   if (pipe.contingencyPipeId !== undefined) normalized.contingencyPipeId = pipe.contingencyPipeId;
   if (pipe.description !== undefined) normalized.description = pipe.description;

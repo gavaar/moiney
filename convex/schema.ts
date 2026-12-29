@@ -118,6 +118,8 @@ export default defineSchema({
     description: v.optional(v.string()),
     priority: v.number(),
     fundingMode: v.optional(fundingModeValidator),
+    // Omitted on roots and on legacy inner pipes until their next settlement.
+    balancePeriodStart: v.optional(v.number()),
     capacity: v.number(),
     fed: v.number(),
     spent: v.number(),

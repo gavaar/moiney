@@ -159,6 +159,13 @@ An overdue cron execution settles once, applies `capUpdateValue` multiplied by
 the number of due occurrences, and advances `cronNextDate` once beyond the
 explicit execution clock.
 
+An inner pipe's `balancePeriodStart` records creation or the last actual
+settlement, including silent settlements and manual runs. Catch-up uses the
+execution clock once for all missed occurrences. Rule changes, deadline edits
+and funding movements preserve this date. Older pipes can lack it because
+history omits some settlements. Leave it unknown until the next settlement.
+Roots always use [calendar periods](reporting.md#pipe-accounting-periods).
+
 [Settlement history](events.md#settlement-outcomes) defines which executions
 produce an event and how direct outcomes appear before redistribution.
 

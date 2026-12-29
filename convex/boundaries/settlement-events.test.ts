@@ -159,18 +159,26 @@ describe("Convex boundaries: settlement history", () => {
     expect(history.find(event => event.type === "transaction")).toMatchObject({ value: -5000, occurredAt: now - 86400000 });
   });
 
-  it("advances an unchanged schedule silently while retaining an explicit manual settlement", async () => {
-    const { t, auth, pipeId, now } = await setup();
-    await t.run(ctx => ctx.db.patch("pipes", pipeId, {
-      spent: 0, pendingFedAdjustment: undefined, capUpdateValue: 0, cronNextDate: Date.UTC(2026, 8, 1, 5),
-    }));
+  it("starts a fresh period at execution even for silent catch-up and early manual settlement", async () => {
+    const { t, auth, userId, pipeId, now } = await setup();
+    await t.run(async ctx => {
+      const parentId = await ctx.db.insert("pipes", { userId, name: "Main", icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0 });
+      await ctx.db.patch("pipes", pipeId, {
+        parentId, spent: 0, pendingFedAdjustment: undefined, capUpdateValue: 0, cronNextDate: Date.UTC(2026, 8, 1, 5),
+      });
+    });
+    const read = () => t.run(ctx => ctx.db.get("pipes", pipeId));
+    expect(await read()).not.toHaveProperty("balancePeriodStart");
     await t.mutation(internal.pipes.runDueCronRules, { now });
-    await t.mutation(internal.pipes.runDueCronRules, { now });
-    expect(await t.run(ctx => ctx.db.get("pipes", pipeId))).toMatchObject({
-      fed: 4000, spent: 0, capacity: 4000, cronNextDate: Date.UTC(2026, 10, 1, 5),
+    const later = Date.UTC(2026, 9, 14, 12);
+    await t.mutation(internal.pipes.runDueCronRules, { now: later });
+    expect(await read()).toMatchObject({
+      fed: 4000, spent: 0, capacity: 4000, balancePeriodStart: now, cronNextDate: Date.UTC(2026, 10, 1, 5),
     });
     expect(await auth.query(api.events.latest, { pipeId })).toEqual([]);
+    vi.setSystemTime(later);
     await auth.mutation(api.pipes.executePipeRuleNow, { pipeId });
+    expect(await read()).toMatchObject({ balancePeriodStart: later, cronNextDate: Date.UTC(2026, 10, 1, 5) });
     expect(await auth.query(api.events.latest, { pipeId })).toMatchObject([{ type: "settlement", cause: "manual" }]);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
   });

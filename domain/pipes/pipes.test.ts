@@ -21,7 +21,7 @@ describe("calculatePipeSettlement", () => {
       { parentId: "parent", capacity: 0, fed, spent, pendingFedAdjustment },
       { now: 0 },
     );
-    expect(patch).toEqual({ fed: 0, spent: 0, pendingFedAdjustment: 0 });
+    expect(patch).toEqual({ fed: 0, spent: 0, pendingFedAdjustment: 0, balancePeriodStart: 0 });
     expect(parentTransfer).toEqual(balance === 0 ? undefined : { parentId: "parent", fedDelta: balance });
     expect(patch.fed + (parentTransfer?.fedDelta ?? 0)).toBe(fed + pendingFedAdjustment - spent);
   });
@@ -43,7 +43,7 @@ describe("calculatePipeSettlement", () => {
         { parentId: "parent", capacity, fed: balance + 15, spent: 20, pendingFedAdjustment: 5, rule },
         { now: 0 },
       );
-      expect(patch).toStrictEqual({ fed: retained, spent: 0, pendingFedAdjustment: 0 });
+      expect(patch).toStrictEqual({ fed: retained, spent: 0, pendingFedAdjustment: 0, balancePeriodStart: 0 });
       expect(parentTransfer).toEqual(balance === retained ? undefined : { parentId: "parent", fedDelta: balance - retained });
     }
   });
@@ -59,7 +59,7 @@ describe("calculatePipeSettlement", () => {
     const { patch, parentTransfer } = calculatePipeSettlement(
       { parentId: "parent", capacity, fed, spent, capUpdateValue, rule: "cron" }, { now: 0, occurrences },
     );
-    expect(patch).toStrictEqual({ fed: retained, spent: 0, capacity: updated });
+    expect(patch).toStrictEqual({ fed: retained, spent: 0, capacity: updated, balancePeriodStart: 0 });
     const fedDelta = fed - spent - retained;
     expect(parentTransfer).toEqual(fedDelta === 0 ? undefined : { parentId: "parent", fedDelta });
   });
@@ -136,6 +136,7 @@ describe("calculatePipeSettlement", () => {
         spent: 0,
         pendingFedAdjustment: 0,
         capacity: expectedCapacity,
+        balancePeriodStart: Date.UTC(2026, 5, 15, 13),
         cronNextDate: Date.UTC(2026, 5, 16, 5),
       },
     });

@@ -614,6 +614,7 @@ describe("runDueCronRules", () => {
     );
     expect(ctx.db.patch).toHaveBeenCalledWith("pipes", "child", {
       fed: 100,
+      balancePeriodStart: NOW,
       cronNextDate: Date.UTC(2026, 5, 16, 5),
     });
   });

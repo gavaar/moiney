@@ -20,6 +20,27 @@ async function setup() {
 describe("pipe wizard saves", () => {
   afterEach(() => vi.useRealTimers());
 
+  it("keeps the original balance period through deadline edits and switches between scheduled rules", async () => {
+    vi.useFakeTimers();
+    const created = Date.UTC(2026, 0, 20, 12);
+    vi.setSystemTime(created);
+    const { auth, root } = await setup();
+    const pipeId = await auth.mutation(api.pipes.addPipe, {
+      parentId: root, name: "Trip", icon: "pipe", priority: 2, capacity: 30000,
+      ruleConfig: { rule: "self_destruct", starting: Date.UTC(2026, 1, 19) },
+    });
+    const read = async () => (await auth.query(api.pipes.getPipes, {})).find(pipe => pipe._id === pipeId);
+    expect(await read()).toMatchObject({ balancePeriodStart: created });
+
+    vi.setSystemTime(Date.UTC(2026, 1, 2, 12));
+    await auth.mutation(api.pipes.updatePipeRule, { pipeId, rule: "self_destruct", starting: Date.UTC(2026, 1, 24) });
+    expect(await read()).toMatchObject({ balancePeriodStart: created, cronNextDate: Date.UTC(2026, 1, 24, 5) });
+    await auth.mutation(api.pipes.updatePipe, {
+      pipeId, ruleConfig: { rule: "cron", interval: 1, unit: "months", starting: Date.UTC(2026, 2, 1) },
+    });
+    expect(await read()).toMatchObject({ balancePeriodStart: created, cronNextDate: Date.UTC(2026, 2, 1, 5) });
+  });
+
   it("shows legacy inner pipes as automatic before migration and leaves roots without a funding mode", async () => {
     const { t, auth, root, source } = await setup();
     const catalog = await auth.query(api.pipes.getPipes, {});

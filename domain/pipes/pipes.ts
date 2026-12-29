@@ -31,6 +31,7 @@ export type PipeRuleState<TPipeId extends string = string> = {
 export type PipeRulePatch = {
   fed: number;
   spent: 0;
+  balancePeriodStart?: number;
   pendingFedAdjustment?: 0;
   capacity?: number;
   cronNextDate?: number;
@@ -67,6 +68,8 @@ export function calculatePipeSettlement<TPipeId extends string>(
   const fedDelta = balance - fed;
   const parentTransfer = parentId !== undefined && fedDelta !== 0 ? { parentId, fedDelta } : undefined;
   const patch: PipeRulePatch = { fed, spent: 0 };
+  // Inner pipes can switch to a timed rule without resetting their tracked spending.
+  if (parentId !== undefined) patch.balancePeriodStart = opts.now;
   if (capUpdateValue !== undefined) patch.capacity = capacity;
 
   if (pipe.pendingFedAdjustment !== undefined) {

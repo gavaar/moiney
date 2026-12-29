@@ -95,6 +95,21 @@ Fractional cents are retained until display.
 See [external settlement adjustments](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending)
 for their effect on funding.
 
+### Pipe accounting periods
+
+Parents and leaves with manual, instant or spending-limit settlement use the
+UTC calendar month, starting on the creation day if created this month.
+Timed and self-destruct leaves use the [tracked balance period](accounting.md#d008-rule-execution-and-cap-update)
+through the day before the next settlement or deletion. Editing a deadline
+can restart the countdown icon while preserving the accounting period.
+Monthly net funding and saved reports always follow calendar months.
+
+Count today in both elapsed and remaining days. From midnight UTC on the
+deadline date, remaining days are zero and elapsed days stop at the period
+length, even when execution is delayed. A missing start or a period with no
+countable days leaves elapsed progress unavailable. A known deadline still
+determines remaining days.
+
 ## D016: Monthly Spending Statistics
 
 Status: Implemented

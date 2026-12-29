@@ -39,16 +39,10 @@ type ScheduleCronContinuation = (
   args: CronContinuation,
 ) => Promise<unknown>;
 
-type CronAccountingPatch = Partial<
-  Pick<
-    Doc<"pipes">,
-    | "fed"
-    | "spent"
-    | "pendingFedAdjustment"
-    | "capacity"
-    | "cronNextDate"
-  >
->;
+const accountingFields = [
+  "fed", "spent", "balancePeriodStart", "pendingFedAdjustment", "capacity", "cronNextDate",
+] as const;
+type CronAccountingPatch = Partial<Pick<Doc<"pipes">, typeof accountingFields[number]>>;
 
 function groupCandidatesByUser(
   candidates: Doc<"pipes">[],
@@ -67,13 +61,7 @@ function buildAccountingPatch(
   after: Doc<"pipes">,
 ): CronAccountingPatch {
   const patch: CronAccountingPatch = {};
-  for (const field of [
-    "fed",
-    "spent",
-    "pendingFedAdjustment",
-    "capacity",
-    "cronNextDate",
-  ] as const) {
+  for (const field of accountingFields) {
     if (before[field] !== after[field]) patch[field] = after[field];
   }
   return patch;

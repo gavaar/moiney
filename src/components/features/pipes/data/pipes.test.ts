@@ -7,6 +7,7 @@ describe("normalizePipe", () => {
     const persisted: Doc<"pipes"> = {
       _id: "pipe-1" as Id<"pipes">,
       _creationTime: 123,
+      balancePeriodStart: 234,
       userId: "user-1" as Id<"users">,
       parentId: "parent-1" as Id<"pipes">,
       contingencyPipeId: "reserve-1" as Id<"pipes">,
@@ -30,6 +31,8 @@ describe("normalizePipe", () => {
 
     expect(normalizePipe(persisted)).toEqual({
       id: "pipe-1",
+      createdAt: 123,
+      balancePeriodStart: 234,
       parentId: "parent-1",
       contingencyPipeId: "reserve-1",
       name: "Groceries",

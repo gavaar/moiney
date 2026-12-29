@@ -157,6 +157,7 @@ export async function addPipeOperation(
     description: command.description,
     priority: command.priority,
     fundingMode: command.fundingMode ?? "manual",
+    balancePeriodStart: now,
     capacity,
     fed: 0,
     spent: 0,
