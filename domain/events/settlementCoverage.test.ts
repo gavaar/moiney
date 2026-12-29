@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { historyOperationFromEvents, type SettlementCoverageEvent, type SettlementEvent } from "./index";
+import { eventFundingCents, historyOperationFromEvents, type SettlementCoverageEvent, type SettlementEvent } from "./index";
 
 const before = { capacity: 4000, fed: 4000, spent: 7000, pendingFedAdjustment: 0 };
 const after = { ...before, spent: 0, fed: -1000 };
@@ -68,6 +68,8 @@ it("requires both coverage perspectives to agree on the source's signed parent t
   const reset = { ...after, fed: 0 };
   const settled = { ...source, after: reset, parentTransfer };
   const covered = { ...mirror, coverage: { ...mirror.coverage, after: reset }, parentTransfer };
+  expect(eventFundingCents(settled)).toBe(0);
+  expect(eventFundingCents(covered)).toBe(0);
   expect(historyOperationFromEvents([covered, settled])).toEqual({ canonicalEvent: settled, counterpart: covered });
   for (const invalid of [
     undefined,

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { MAX_AMOUNT } from "../money";
-import { eventFinancialContribution, historyOperationFromEvents, type AllocationEvent } from "./index";
+import { eventFinancialContribution, eventFundingCents, historyOperationFromEvents, type AllocationEvent } from "./index";
 
 const source: AllocationEvent = {
   id: "move", operationId: "move", type: "allocation", userId: "owner", occurredAt: 1,
@@ -11,6 +11,22 @@ const destination: AllocationEvent = {
   ...source, id: "mirror", pipeId: "trip", name: "Trip", icon: "plane",
   targetPipeId: "home", targetName: "Home", targetIcon: "house", amountCents: 100,
 };
+
+it("counts manual funding and an automatic reversal separately at each endpoint", () => {
+  const reversal = { type: "automatic_allocation", operationId: "return", sequence: 0 } as const;
+  const returned = { ...destination, ...reversal, id: "return", amountCents: -100 };
+  const restored = { ...source, ...reversal, id: "restored", amountCents: 100 };
+  expect([source, restored].map(eventFundingCents)).toEqual([-100, 100]);
+  expect([destination, returned].map(eventFundingCents)).toEqual([100, -100]);
+});
+
+it("rejects malformed allocation entries without needing their counterpart", () => {
+  expect(() => eventFundingCents({ ...source, amountCents: -MAX_AMOUNT - 1 })).toThrow();
+  expect(() => eventFundingCents({ ...destination, amountCents: -100 })).toThrow();
+  expect(() => eventFundingCents({
+    ...source, type: "automatic_allocation", sequence: 0, amountCents: -Number.MAX_SAFE_INTEGER - 1,
+  })).toThrow();
+});
 
 it("resolves either entry order and excludes each allocation perspective from spending and income", () => {
   for (const pair of [[source, destination], [destination, source]]) {
@@ -43,6 +59,8 @@ it("validates ordered automatic movement pairs independently of the manual amoun
   const batch = { type: "automatic_allocation", reconciliationId: "first", sequence: 1 } as const;
   const outgoing = { ...source, ...batch, description: undefined, amountCents: -MAX_AMOUNT - 1 };
   const incoming = { ...destination, ...batch, description: undefined, amountCents: MAX_AMOUNT + 1 };
+  expect(eventFundingCents(outgoing)).toBe(-MAX_AMOUNT - 1);
+  expect(eventFundingCents(incoming)).toBe(MAX_AMOUNT + 1);
   expect(historyOperationFromEvents([incoming, outgoing])).toEqual({ canonicalEvent: outgoing, counterpart: incoming });
   expect(eventFinancialContribution(incoming)).toEqual({ incomeCents: 0, grossSpendingCents: 0, refundCents: 0 });
   for (const change of [{ sequence: 2 }, { reconciliationId: "other" }, { amountCents: 1 }]) {

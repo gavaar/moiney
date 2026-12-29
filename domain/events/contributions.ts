@@ -1,6 +1,17 @@
 import { validateTransactionAmount } from "../money/money";
-import { isFinancialEvent } from "./operations";
+import { isFinancialEvent, isValidAllocationPerspective } from "./operations";
 import type { HistoryEvent } from "./types";
+
+/** Signed funding from this pipe's perspective, even when the other entry is on another page. */
+export function eventFundingCents(event: HistoryEvent): number {
+  if (event.type === "feed") return validateTransactionAmount(event.value, "feed");
+  if (event.type === "transfer") return validateTransactionAmount(event.value, "transaction");
+  if (event.type === "allocation" || event.type === "automatic_allocation") {
+    if (!isValidAllocationPerspective(event)) throw new Error("Invalid allocation entry");
+    return event.amountCents;
+  }
+  return 0;
+}
 
 export type EventFinancialContribution = {
   incomeCents: number;

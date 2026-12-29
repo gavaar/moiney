@@ -73,6 +73,13 @@ existing [external settlement contract](accounting.md#d012-pay-by-transfer-liqui
 still governs financial effects. Income/spending classification uses each
 entry's own facts and never requires a mirror lookup.
 
+For funding statistics, each entry contributes signed cents to its own pipe.
+Feeds and transfers use `value`, including the reversed signs of an edited
+transfer. Manual and automatic allocations use `amountCents` for each movement.
+All other entries contribute zero, including external payment counterparts,
+settlement remainders and coverage. Each side can be read independently even
+when the two entries fall on different pages.
+
 ### Manual Allocations
 
 A [manual allocation](accounting.md#manual-allocation) records the requested
