@@ -1,4 +1,4 @@
-import { computePipeTree, pipeFundingMode, recalculatePipes, type FundingMode } from "@domain/pipes";
+import { computePipeTree, outstandingDebt, pipeFundingMode, recalculatePipes, type FundingMode } from "@domain/pipes";
 import { buildPipeRulePatch } from "@domain/pipes/rules";
 import { ownBalances } from "@features/pipes/data/ownBalances";
 import type { PipeModel } from "@features/pipes/data/pipes";
@@ -17,12 +17,14 @@ type FundingPipe = {
 export function automaticFundingWarning(command: PipeCommand, catalog: readonly PipeModel[], now: number) {
   if (command.type === "addFeed") return;
   let before = 0;
+  let spent = 0;
   if (command.type === "update") {
     const { pipeId, fundingMode, capacity, priority, ruleConfig } = command.args;
     if (!fundingMode && capacity === undefined && priority === undefined && !ruleConfig) return;
     const saved = catalog.find(pipe => pipe.id === pipeId);
     if (!saved || (fundingMode ?? pipeFundingMode(saved)) !== "automatic") return;
     before = saved.fed;
+    spent = saved.spent;
   } else if (command.args.fundingMode !== "automatic") return;
 
   const pipes: Map<string, FundingPipe> = ownBalances(catalog);
@@ -58,7 +60,8 @@ export function automaticFundingWarning(command: PipeCommand, catalog: readonly 
   if (before === after) return;
   const direction = after > before ? "from" : "to";
   const movement = `Saving would move ${formatAmount(Math.abs(after - before))} ${direction} the owner.`;
-  return after < 0 && after < before
-    ? `${movement} This leaves the pipe ${formatAmount(-after)} in debt.`
+  const debt = outstandingDebt({ fed: after, spent });
+  return debt > 0 && after < before
+    ? `${movement} This leaves the pipe ${formatAmount(debt)} in debt.`
     : `${movement} Funding will change from ${formatAmount(before)} to ${formatAmount(after)}.`;
 }

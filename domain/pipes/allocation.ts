@@ -1,7 +1,7 @@
 import { assertSafeAmount, MAX_AMOUNT } from "../money";
 import {
   availableFunding, buildChildrenMap, calculatePipeAllocations, computePipeTree, findAccountingTree,
-  fundingBranches, reconcileFunding, type FundingMode, type FundingMovement,
+  fundingBranches, outstandingDebt, reconcileFunding, type FundingMode, type FundingMovement,
 } from "./pipes";
 
 type AllocationPipe<Id extends string> = {
@@ -11,6 +11,7 @@ type AllocationPipe<Id extends string> = {
   fundingMode?: FundingMode;
   capacity: number;
   fed: number;
+  spent: number;
   deletionJobId?: string;
 };
 
@@ -85,6 +86,7 @@ export function previewFundingAllocation<Id extends string>(
   const destination = moved.find(pipe => pipe._id === command.to)!;
   const totals = computePipeTree(moved.map(pipe => ({ ...pipe, fed: finalFed.get(pipe._id)! })));
   const balance = (id: Id) => ({ own: finalFed.get(id)!, total: totals.get(id)!.fed });
+  const to = balance(destination._id);
 
   // Count each net change once, including redistribution through other branches.
   let redistributed = 0;
@@ -92,9 +94,9 @@ export function previewFundingAllocation<Id extends string>(
     redistributed += Math.max(0, finalFed.get(pipe._id)! - pipe.fed);
   }
   return {
-    from: balance(command.from),
-    to: balance(command.to),
-    overLimit: source.capacity < 0 ? Math.max(0, source.capacity - source.fed) : 0,
+    from: balance(source._id),
+    to: { ...to, debt: outstandingDebt({ fed: to.own, spent: destination.spent }) },
+    overLimit: source.capacity < 0 ? Math.max(0, outstandingDebt(source) + source.capacity) : 0,
     overTarget: destination.capacity > 0 ? Math.max(0, destination.fed - destination.capacity) : 0,
     redistributed: assertSafeAmount(redistributed),
     unchanged: changes.length === 0,
@@ -103,7 +105,7 @@ export function previewFundingAllocation<Id extends string>(
 
 /** Open the source links once. Never collect excess or move a descendant’s existing funds. */
 export function planFundingDistribution<Id extends string>(
-  pipes: readonly (AllocationPipe<Id> & { spent: number })[],
+  pipes: readonly AllocationPipe<Id>[],
   pipeId: Id,
 ) {
   const tree = findAccountingTree(pipes, pipeId);

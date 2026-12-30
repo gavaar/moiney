@@ -190,7 +190,7 @@ describe("splitEvenly", () => {
     expect(result).toEqual([]);
   });
 
-  it("handles unlimited capacity (no capacity set)", () => {
+  it("leaves positive funding with the owner when no child has a capacity", () => {
     const result = splitEvenly(
       [
         { id: "a", fed: 0 },
@@ -198,27 +198,21 @@ describe("splitEvenly", () => {
       ],
       500,
     );
-    expect(result).toEqual([
-      { childId: "a", amount: 250 },
-      { childId: "b", amount: 250 },
-    ]);
+    expect(result).toEqual([]);
   });
 
-  it("handles mix of limited and unlimited capacity", () => {
+  it("funds an omitted capacity only up to zero alongside a positive target", () => {
     const result = splitEvenly(
       [
         { id: "a", capacity: 200, fed: 0 },
         { id: "b", fed: 0 },
-        { id: "c", fed: 0 },
+        { id: "c", fed: -50 },
       ],
       1000,
     );
-    // a needs 200 < 1000/3 ≈ 333 → gets 200
-    // b, c split remaining 800 → 400 each
     expect(result).toEqual([
+      { childId: "c", amount: 50 },
       { childId: "a", amount: 200 },
-      { childId: "b", amount: 400 },
-      { childId: "c", amount: 400 },
     ]);
   });
 
@@ -301,8 +295,7 @@ describe("calculatePipeAllocations", () => {
     expect(result).toEqual([]);
   });
 
-  it("ignores priority 0 children", () => {
-    // priority 0 is valid, just the lowest priority
+  it("funds priority zero before priority one", () => {
     const result = calculatePipeAllocations(500, [
       { id: "a", priority: 1, capacity: 1000, fed: 0 },
       { id: "b", priority: 0, capacity: 1000, fed: 0 },

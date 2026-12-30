@@ -57,6 +57,18 @@ it("warns about the signed borrowing limit and destination target without blocki
   expect(previewAllocation(tree, leaf.id, card.id, "20").warnings).toEqual([]);
 });
 
+it.each([
+  { spent: 1500, amount: "10", excess: "5.00" },
+  { spent: -1500, amount: "35", excess: null },
+])("includes $spent spent in the requested borrowing before redistribution", ({ spent, amount, excess }) => {
+  const card = { ...parent, capacity: -10000, fed: -8000, spent, pendingFedAdjustment: spent };
+  const tree = allocationTree([{ ...root, capacity: card.capacity, fed: 0, spent }, card], card.id);
+  const preview = previewAllocation(tree, card.id, root.id, amount);
+  const warning = preview.warnings.find(message => message.includes("borrowing limit"));
+  if (excess) expect(warning).toContain(excess);
+  else expect(warning).toBeUndefined();
+});
+
 it("shows the actual outcome when an automatic pipe returns part or all of an allocation", () => {
   const tree = allocationTree([{ ...root, fed: 20000 }, { ...leaf, parentId: root.id, fundingMode: "automatic" }], root.id);
   const preview = previewAllocation(tree, root.id, leaf.id, "50");
@@ -83,6 +95,19 @@ it("blocks an unsafe projection without crashing the form", () => {
   const preview = previewAllocation(tree, parent.id, root.id, "0.01");
   expect(preview.command).toBeUndefined();
   expect(preview.error).toBeTruthy();
+});
+
+it.each([
+  { spent: 2500, debt: "125.00" },
+  { spent: -2500, debt: "75.00" },
+  { spent: -10000, debt: null },
+])("accounts for $spent spent when automatic funding reverses a repayment", ({ spent, debt }) => {
+  const card = { ...parent, fundingMode: "automatic", capacity: -10000, fed: -10000, spent } as const;
+  const main = { ...root, capacity: card.capacity, fed: 0, spent };
+  const tree = allocationTree([main, card], main.id);
+  const { warnings } = previewAllocation(tree, main.id, card.id, "30");
+  if (debt) expect(warnings.join(" ")).toContain(`debt will stay at ${debt}`);
+  else expect(warnings.join(" ")).not.toContain("debt");
 });
 
 it("explains when automatic funding reverses a repayment in full or in part", () => {

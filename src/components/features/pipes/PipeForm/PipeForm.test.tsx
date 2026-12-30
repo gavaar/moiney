@@ -5,6 +5,7 @@ import { PipeForm } from "./PipeForm";
 import { OptionListHost } from "@ui/OptionList";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import type { Id } from "@convex/_generated/dataModel";
+import { MAX_AMOUNT } from "@domain/money";
 
 const rootId = "root" as Id<"pipes">;
 const root: PipeModel = { id: rootId, name: "Wallet", icon: "pipe", priority: 0, capacity: 0, spent: 0, fed: 10000 };
@@ -79,6 +80,50 @@ describe("unified pipe creation", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     choose("Submit");
     await waitFor(() => expect(updatePipe).toHaveBeenCalledWith({ pipeId: card.id, capacity: -15000, fundingMode: "manual" }));
+  });
+
+  it.each([
+    { spent: 2500, debt: "125.00" },
+    { spent: -2500, debt: "75.00" },
+    { spent: -10000, debt: null },
+  ])("includes $spent spent when previewing automatic borrowing", ({ spent, debt }) => {
+    const card: PipeModel = {
+      ...root,
+      id: "card" as Id<"pipes">,
+      parentId: rootId,
+      name: "Card",
+      capacity: -10000,
+      fed: 0,
+      spent,
+      fundingMode: "manual",
+    };
+    allPipes = [{ ...root, capacity: card.capacity, spent }, card];
+    render(<OptionListHost><PipeForm mode="edit" pipe={card} initialStep={0} onClose={vi.fn()} /></OptionListHost>);
+    fireEvent.click(funding("Automatic"));
+    const warning = screen.getByRole("alert").textContent;
+    expect(warning).toContain("100.00 to the owner");
+    if (debt) expect(warning).toContain(`${debt} in debt`);
+    else expect(warning).not.toContain("in debt");
+  });
+
+  it.each([1, -1])("preserves an accrued capacity beyond the input limit on a funding mode edit (%i)", async sign => {
+    const pipe: PipeModel = {
+      ...root,
+      id: "trip" as Id<"pipes">,
+      parentId: rootId,
+      capacity: sign * (MAX_AMOUNT + 1),
+      fundingMode: "automatic",
+    };
+    allPipes = [{ ...root, capacity: pipe.capacity }, pipe];
+    render(<OptionListHost><PipeForm mode="edit" pipe={pipe} initialStep={0} onClose={vi.fn()} /></OptionListHost>);
+    fireEvent.click(funding("Manual"));
+    expect(screen.getByRole("button", { name: "Submit" }).getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.change(screen.getByLabelText("Capacity"), { target: { value: "1000000000.02" } });
+    expect(screen.getByRole("button", { name: "Submit" }).getAttribute("aria-disabled")).toBe("true");
+    choose("Reset changes");
+    fireEvent.click(funding("Manual"));
+    choose("Submit");
+    await waitFor(() => expect(updatePipe).toHaveBeenCalledWith({ pipeId: pipe.id, fundingMode: "manual" }));
   });
 
   it("includes accrued capacity in the funding preview for a backdated schedule", () => {

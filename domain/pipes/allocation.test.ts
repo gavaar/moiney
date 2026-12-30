@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import { MAX_AMOUNT } from "../money";
 import { planFundingAllocation } from "./allocation";
 
-const root = { _id: "root", priority: 0, capacity: 0, fed: 20 };
-const parent = { _id: "parent", parentId: root._id, fundingMode: "manual", priority: 1, capacity: 0, fed: 10 } as const;
+const root = { _id: "root", priority: 0, capacity: 0, fed: 20, spent: 0 };
+const parent = { _id: "parent", parentId: root._id, fundingMode: "manual", priority: 1, capacity: 0, fed: 10, spent: 0 } as const;
 const leaf = { ...parent, _id: "leaf", parentId: parent._id, capacity: 100, fed: 70 };
 const loan = { ...parent, _id: "loan", capacity: -50, fed: -20 };
 const pipes = [root, parent, leaf, loan];
@@ -17,9 +17,12 @@ it.each([
 ])("moves $amountCents from $from to $to using only own funding", ({ source, destination, ...command }) => {
   const snapshot = structuredClone(pipes);
   const plan = planFundingAllocation(pipes, command);
-  expect(plan).toMatchObject({ changes: expect.arrayContaining([
-    { _id: command.from, fed: source }, { _id: command.to, fed: destination },
-  ]) });
+  expect(plan).toMatchObject({
+    changes: expect.arrayContaining([
+      { _id: command.from, fed: source },
+      { _id: command.to, fed: destination },
+    ]),
+  });
   if ("changes" in plan) expect(plan.changes).toHaveLength(2);
   expect(pipes).toEqual(snapshot);
 });
@@ -30,10 +33,14 @@ it("redistributes excess once within automatic branches after the requested move
   const plan = planFundingAllocation([root, parent, child, other, loan], {
     from: "loan", to: "leaf", amountCents: 50,
   });
-  expect(plan).toMatchObject({ changes: expect.arrayContaining([
-    { _id: "loan", fed: -70 }, { _id: "parent", fed: 0 },
-    { _id: "leaf", fed: 100 }, { _id: "other", fed: 30 },
-  ]) });
+  expect(plan).toMatchObject({
+    changes: expect.arrayContaining([
+      { _id: "loan", fed: -70 },
+      { _id: "parent", fed: 0 },
+      { _id: "leaf", fed: 100 },
+      { _id: "other", fed: 30 },
+    ]),
+  });
 });
 
 it("omits writes when automatic funding fully reverses the requested movement", () => {

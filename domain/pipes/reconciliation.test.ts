@@ -6,6 +6,16 @@ const root = { _id: "root", priority: 0, capacity: 0, fed: 100 };
 const parent = { ...root, _id: "parent", parentId: root._id, fed: 0 };
 const leaf = { ...parent, _id: "leaf", parentId: parent._id, capacity: 100 };
 
+it("passes unused cents to the next priority after multiple children reach capacity together", () => {
+  const children = [2, 2, 2, 3].map((capacity, i) => ({ ...parent, _id: String(i), capacity }));
+  const last = { ...parent, _id: "last", priority: 1, capacity: 1 };
+  const pipes = [{ ...root, fed: 11 }, ...children, last];
+  const { updates, movements } = reconcileFunding(pipes);
+  expect(updates.map(pipe => pipe.fed)).toEqual([1, 2, 2, 2, 3, 1]);
+  expect(movements.map(move => move.amountCents)).toEqual([2, 2, 2, 3, 1]);
+  expect(reconcileFunding(pipes.map((pipe, index) => ({ ...pipe, ...updates[index] }))).movements).toEqual([]);
+});
+
 it("keeps every hop in execution order even when an intermediate balance stays unchanged", () => {
   const { updates, movements } = reconcileFunding([root, parent, leaf]);
   expect(movements).toEqual([
@@ -17,7 +27,9 @@ it("keeps every hop in execution order even when an intermediate balance stays u
 
 it("collects excess bottom up and records redistribution in the same execution", () => {
   const pipes = [
-    { ...root, fed: 0 }, parent, { ...leaf, fed: 150 },
+    { ...root, fed: 0 },
+    parent,
+    { ...leaf, fed: 150 },
     { ...parent, _id: "sibling", capacity: 50 },
   ];
   const { updates, movements } = reconcileFunding(pipes);
@@ -44,7 +56,10 @@ it("records credit draws and deficit sharing toward the parent and omits zero sh
 });
 
 it("respects manual boundaries and allows aggregate amounts above the single transaction limit", () => {
-  expect(reconcileFunding([root, { ...parent, fundingMode: "manual", fed: MAX_AMOUNT + 1 },
-    { ...leaf, capacity: MAX_AMOUNT + 1 }]).movements)
+  expect(reconcileFunding([
+    root,
+    { ...parent, fundingMode: "manual", fed: MAX_AMOUNT + 1 },
+    { ...leaf, capacity: MAX_AMOUNT + 1 },
+  ]).movements)
     .toEqual([{ from: "parent", to: "leaf", amountCents: MAX_AMOUNT + 1 }]);
 });

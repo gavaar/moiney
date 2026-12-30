@@ -1,6 +1,6 @@
 import type { FunctionArgs } from "convex/server";
 import type { api } from "@convex/_generated/api";
-import { parseMoney } from "@domain/money";
+import { formatMoneyInput, parseMoney } from "@domain/money";
 import { pipeFundingMode } from "@domain/pipes";
 import { previewChildContingencyOptions, prepareContingencyEligibility } from "@domain/pipes/contingencyEligibility";
 import type { PipeModel } from "@features/pipes/data/pipes";
@@ -22,9 +22,11 @@ export function validatePipeName(value: string, minimum = 3): string | undefined
   if (value.trim().length < minimum) return `Name must be at least ${minimum} characters`;
 }
 
-export function validatePipeCapacity(value: string, required = false): string | undefined {
-  if (!value) return required ? "Enter a valid capacity" : undefined;
-  try { parseMoney(value); } catch { return "Enter a valid capacity"; }
+function readCapacity(value: string, saved?: number): number | undefined {
+  // Settlement can accrue more than the limit for a single user entry.
+  if (saved !== undefined && value === formatMoneyInput(saved)) return saved;
+  if (!value && saved === undefined) return 0;
+  try { return parseMoney(value); } catch { return undefined; }
 }
 
 export function validateOpeningMoney(value: string): string | undefined {
@@ -70,6 +72,8 @@ export function pipeFormPolicy(draft: PipeDraft, context: PipeFormContext) {
     editing,
     root,
     accountingEditable,
+    capacity: readCapacity(draft.capacity, pipe?.capacity),
+    validateCapacity: (value: string) => readCapacity(value, pipe?.capacity) === undefined ? "Enter a valid capacity" : undefined,
     fundingEditable: !root && mode !== "unselected",
     nameMinimum: root ? 2 : 3,
     allowRootCreation: !parentId,
@@ -94,8 +98,7 @@ function pipeUpdateFromDraft(pipe: PipeModel, draft: PipeDraft, policy: PipeForm
     if (fundingMode !== pipeFundingMode(pipe)) command.fundingMode = fundingMode;
   }
   if (!policy.accountingEditable) return command;
-  const capacity = parseMoney(draft.capacity);
-  if (capacity !== pipe.capacity) command.capacity = capacity;
+  if (policy.capacity !== pipe.capacity) command.capacity = policy.capacity;
   const values = ruleDraftValues(pipeRuleDraft(draft));
   if (hasRuleDiff({
     pipe,
@@ -127,7 +130,7 @@ export function preparePipeSubmission(draft: PipeDraft, context: PipeFormContext
     return invalid("Enter a nonnegative whole priority");
   }
   if (policy.accountingEditable) {
-    const error = validatePipeCapacity(draft.capacity, policy.editing) ?? validateRuleDraft(pipeRuleDraft(draft), now);
+    const error = policy.validateCapacity(draft.capacity) ?? validateRuleDraft(pipeRuleDraft(draft), now);
     if (error) return invalid(error);
     if (policy.invalidContingency) return invalid("Selected contingency is no longer eligible. Choose another or clear it.");
   }
@@ -166,7 +169,7 @@ export function preparePipeSubmission(draft: PipeDraft, context: PipeFormContext
         icon: draft.icon || "pipe",
         priority: draft.priority,
         fundingMode: draft.automaticFunding ? "automatic" : "manual",
-        capacity: draft.capacity ? parseMoney(draft.capacity) : 0,
+        capacity: policy.capacity ?? 0,
         ...(draft.kind === "none" ? {} : { ruleConfig: ruleConfigurationFromDraft(pipeRuleDraft(draft)) }),
         ...(contingency ? { contingencyPipeId: contingency.id } : {}),
       },

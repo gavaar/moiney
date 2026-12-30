@@ -1,5 +1,5 @@
 import { assertSafeAmount } from "../money";
-import { settlementBalance } from "../pipes";
+import { currentBalance, settlementBalance } from "../pipes";
 import type { accountingPeriod } from "./accountingPeriod";
 import type { MonthlySpendingTotals } from "./monthlySpending";
 
@@ -7,7 +7,7 @@ export type PipeBalances = { fed: number; spent: number; pendingFedAdjustment?: 
 type PeriodKind = NonNullable<ReturnType<typeof accountingPeriod>>["kind"];
 
 export function periodBalances(pipe: PipeBalances, kind: PeriodKind, monthly?: MonthlySpendingTotals) {
-  const currentBalanceCents = assertSafeAmount(assertSafeAmount(pipe.fed) - assertSafeAmount(pipe.spent));
+  const currentBalanceCents = currentBalance(pipe);
   if (kind === "settlement") {
     return { currentBalanceCents, totals: { budgetCents: pipe.fed, spentCents: pipe.spent } };
   }

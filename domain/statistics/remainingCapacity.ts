@@ -1,4 +1,5 @@
 import { assertSafeAmount } from "../money";
+import { outstandingDebt } from "../pipes";
 
 type Balances = { capacity: number; fed: number; spent: number };
 
@@ -8,8 +9,7 @@ export function remainingCapacity({ capacity, fed, spent }: Balances) {
     return { kind: "budget", remainingCents: assertSafeAmount(capacity - spent) } as const;
   }
 
-  // Only a negative current balance uses credit. Pending adjustments apply at settlement.
   const limitCents = -capacity;
-  const debtCents = Math.max(0, assertSafeAmount(spent - fed));
+  const debtCents = outstandingDebt({ fed, spent });
   return { kind: "loan", limitCents, debtCents, remainingCents: limitCents - debtCents } as const;
 }

@@ -4,10 +4,19 @@ import type { PipeRule } from "./rules";
 
 export type FundingMode = "manual" | "automatic";
 
+type CurrentBalances = { fed: number; spent: number };
+
 /** Pending adjustments only offset spending once the pipe settles. */
-export function availableFunding({ fed, spent }: { fed: number; spent: number }): number {
-  const available = assertSafeAmount(fed) - assertSafeAmount(spent);
-  return Math.max(0, assertSafeAmount(available));
+export function currentBalance({ fed, spent }: CurrentBalances): number {
+  return assertSafeAmount(assertSafeAmount(fed) - assertSafeAmount(spent));
+}
+
+export function availableFunding(pipe: CurrentBalances): number {
+  return Math.max(0, currentBalance(pipe));
+}
+
+export function outstandingDebt(pipe: CurrentBalances): number {
+  return Math.max(0, -currentBalance(pipe));
 }
 
 /** Inner pipes created before funding modes always reconciled with their parent. */
@@ -105,53 +114,23 @@ export function splitEvenly<TPipeId extends string>(
 
   const withShortfall = children.map((c) => ({
     id: c.id,
-    shortfall:
-      c.capacity !== undefined
-        ? Math.max(0, c.capacity - (c.fed ?? 0))
-        : Infinity,
+    shortfall: Math.max(0, (c.capacity ?? 0) - (c.fed ?? 0)),
   }));
   withShortfall.sort((a, b) => a.shortfall - b.shortfall);
 
-  const allocations = new Map<TPipeId, number>();
+  const allocations: { childId: TPipeId; amount: number }[] = [];
   let remaining = budget;
-  let eligible = withShortfall.filter((child) => child.shortfall > 0);
-
-  while (remaining > 0 && eligible.length > 0) {
-    const fairShare = Math.floor(remaining / eligible.length);
-    if (fairShare === 0) {
-      for (const child of eligible.slice(0, remaining)) {
-        allocations.set(child.id, (allocations.get(child.id) ?? 0) + 1);
-      }
-      break;
-    }
-
-    const capped = eligible.find(
-      (child) => child.shortfall - (allocations.get(child.id) ?? 0) < fairShare,
-    );
-    if (capped) {
-      allocations.set(
-        capped.id,
-        (allocations.get(capped.id) ?? 0) + capped.shortfall,
-      );
-      remaining -= capped.shortfall;
-      eligible = eligible.filter((child) => child.id !== capped.id);
-      continue;
-    }
-
-    const baseAllocated = fairShare * eligible.length;
-    remaining -= baseAllocated;
-    for (const child of eligible) {
-      allocations.set(child.id, (allocations.get(child.id) ?? 0) + fairShare);
-    }
-    eligible = eligible.filter(
-      (child) => child.shortfall > (allocations.get(child.id) ?? 0),
-    );
+  // Fill the smallest shortfalls first. Rounding up gives earlier children
+  // the remainder cents, and each child receives at most its shortfall.
+  for (let i = 0; i < withShortfall.length && remaining > 0; i++) {
+    const { id, shortfall } = withShortfall[i];
+    const share = Math.ceil(remaining / (withShortfall.length - i));
+    const amount = Math.min(shortfall, share);
+    if (amount === 0) continue;
+    allocations.push({ childId: id, amount });
+    remaining -= amount;
   }
-
-  return withShortfall.flatMap((child) => {
-    const amount = allocations.get(child.id) ?? 0;
-    return amount > 0 ? [{ childId: child.id, amount }] : [];
-  });
+  return allocations;
 }
 
 export function shouldTriggerPipeRule(
@@ -302,7 +281,7 @@ type ReconciliationState<TPipeId extends string> = {
   movements: FundingMovement<TPipeId>[];
   childrenByParent: Map<
     TPipeId,
-    { _id: TPipeId; priority: number; capacity?: number }[]
+    { _id: TPipeId; priority: number }[]
   >;
   computed: Map<TPipeId, PipeTotals>;
   fedById: Map<TPipeId, number>;
@@ -328,9 +307,8 @@ function collectExcess<TPipeId extends string>(
   }
 
   const totalFed = nodeFed + descendantsFed;
-  const capacity = state.computed.get(nodeId)?.capacity;
-  const excess =
-    !isRoot && capacity !== undefined ? Math.max(0, totalFed - capacity) : 0;
+  const capacity = state.computed.get(nodeId)!.capacity;
+  const excess = isRoot ? 0 : Math.max(0, totalFed - capacity);
 
   state.fedById.set(nodeId, nodeFed - excess);
   state.subtreeFedById.set(nodeId, totalFed - excess);
@@ -349,7 +327,7 @@ function distributeFed<TPipeId extends string>(
   const children = rawChildren.map((child) => ({
     id: child._id,
     priority: child.priority,
-    capacity: state.computed.get(child._id)?.capacity ?? child.capacity,
+    capacity: state.computed.get(child._id)!.capacity,
     currentFed: state.subtreeFedById.get(child._id) ?? 0,
   }));
   const childById = new Map(children.map((child) => [child.id, child]));

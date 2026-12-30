@@ -32,12 +32,12 @@ function funding(endpoint: Endpoint, after?: { own: number; total: number }) {
   return details.join(" · ");
 }
 
-function redistributionDetail(destination: Endpoint, amount: number, after: number, unchanged: boolean) {
-  const retained = after - destination.fed;
+function redistributionDetail(destination: Endpoint, amount: number, after: { own: number; debt: number }, unchanged: boolean) {
+  const retained = after.own - destination.fed;
   const name = destination.pipe.name;
   if (retained < 0 || retained >= amount) return "The preview includes these changes.";
-  if (after < 0) {
-    const debt = formatAmount(-after);
+  if (after.debt > 0) {
+    const debt = formatAmount(after.debt);
     return retained === 0
       ? `${name}’s debt will stay at ${debt}.`
       : `${name}’s debt will fall by ${formatAmount(retained)} to ${debt}.`;
@@ -90,7 +90,7 @@ export function previewAllocation(tree: AllocationTree, from: string | null, to:
     warnings.push(`This would exceed the funding target for ${destination.pipe.name} by ${formatAmount(outcome.overTarget)}.`);
   }
   if (outcome.redistributed) {
-    const detail = redistributionDetail(destination, amountCents, outcome.to.own, outcome.unchanged);
+    const detail = redistributionDetail(destination, amountCents, outcome.to, outcome.unchanged);
     warnings.push(`Automatic funding will redistribute ${formatAmount(outcome.redistributed)}. ${detail}`);
   }
   return {

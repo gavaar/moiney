@@ -1,4 +1,3 @@
-import { parseMoney } from "@domain/money";
 import { formBuilder, type FormPage } from "@ui/Form";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import { buildPipeTree, PipeTreeItem } from "@features/pipes/PipeTree";
@@ -6,7 +5,7 @@ import type { TreeItemState } from "@ui/TreeList";
 import { buildRuleRows } from "@features/pipes/rules/rule-form";
 import { pipeRuleDraft, type PipeDraft } from "./pipe-draft";
 import { isFeedKind, PIPE_KINDS } from "@features/pipes/rules/config";
-import { validateOpeningMoney, validatePipeCapacity, validatePipeName, type PipeFormPolicy } from "./pipe-form-policy";
+import { validateOpeningMoney, validatePipeName, type PipeFormPolicy } from "./pipe-form-policy";
 
 export type PipeFormValues = Omit<PipeDraft, "kind"> & { kind: string | null; warningsAcknowledged: boolean };
 
@@ -39,7 +38,7 @@ export function buildPipeForm({ pipes, catalog, disabled, loading, draft, now, p
   const owner = pipes.find(pipe => pipe.id === draft.ownerId);
   const contingency = buildPipeTree(catalog, contingencyOptions.map(pipe => pipe.id));
 
-  const capacity = draft.capacity && !validatePipeCapacity(draft.capacity) ? parseMoney(draft.capacity) : 0;
+  const capacity = policy.capacity ?? 0;
   const ruleRows = buildRuleRows(pipeRuleDraft(draft), { capacity, disabled, now });
   const { kind, icon, name, description, priority, automaticFunding, contributed, amount, ownerId, pipeCapacity, contingencyPipeId } = {
     kind: input("kind",
@@ -119,7 +118,7 @@ Independe of current funds. Leave blank to set to zero.`,
         label: editing ? "Capacity" : "Starting capacity?",
         placeholder: "0.00",
         allowNegative: true,
-        validator: value => validatePipeCapacity(value, editing),
+        validator: policy.validateCapacity,
       },
       {
         grow: 2,
