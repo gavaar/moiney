@@ -6,6 +6,10 @@ function utcDay(timestamp: number) {
   return Math.floor(timestamp / DAY_MS) * DAY_MS;
 }
 
+export function remainingUtcDays(now: number, deadline: number) {
+  return Math.max(0, (utcDay(deadline) - utcDay(now)) / DAY_MS);
+}
+
 export type PeriodPipe = {
   rule?: PipeRule;
   createdAt?: number;
@@ -44,7 +48,7 @@ export function accountingPeriod(pipe: PeriodPipe, hasChildren: boolean, now: nu
   return {
     kind,
     end,
-    remainingDays: Math.max(0, (end - today) / DAY_MS),
+    remainingDays: remainingUtcDays(now, end),
     progress: periodProgress(start, end, today),
   };
 }

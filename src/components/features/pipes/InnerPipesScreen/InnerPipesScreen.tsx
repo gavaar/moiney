@@ -130,10 +130,13 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
                 <View className="px-[20px]">
                   <StatisticsRow
                     {...balances}
-                    monthlySpent={monthlyActivity?.netSpendingCents}
+                    monthlySpending={monthlyActivity}
                     monthlyFunding={monthlyActivity?.funding}
                     coverage={coverage}
                     coverageProvided={coverageProvided}
+                    hasChildren={children.length > 0}
+                    createdAt={selectedPipe?.createdAt}
+                    balancePeriodStart={selectedPipe?.balancePeriodStart}
                     rule={selectedPipe?.rule}
                     cronNextDate={selectedPipe?.cronNextDate}
                     sourceType={selectedPipe?.sourceType}

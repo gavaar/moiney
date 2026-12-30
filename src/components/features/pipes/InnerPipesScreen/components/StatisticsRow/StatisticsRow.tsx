@@ -6,19 +6,19 @@ import { cn, colors } from "@/lib/styles";
 import { formatAmount, formatSignedAmount } from "@/lib/format";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import { AmountRow } from "./components/AmountRow/AmountRow";
-import { MonthlyTargetDetails } from "./components/MonthlyTargetDetails/MonthlyTargetDetails";
 import { MonthlyFundingDetails } from "./components/MonthlyFundingDetails/MonthlyFundingDetails";
-import { capacityComparison, repaymentProgress } from "./capacity-comparison";
 import { RemainingCapacityDetails } from "./components/RemainingCapacityDetails/RemainingCapacityDetails";
 import { CoverageDetails, CoverageProvidedDetails } from "./CoverageDetails";
-import { monthlySpendingProgress } from "@domain/statistics/monthlySpendingProgress";
 import type { MonthlyFunding } from "@domain/statistics/monthlyFunding";
 import { remainingCapacity } from "@domain/statistics/remainingCapacity";
+import { pipeAllowance } from "@domain/statistics/pipeAllowance";
+import { remainingUtcDays } from "@domain/statistics/accountingPeriod";
+import type { MonthlySpendingTotals } from "@domain/statistics/monthlySpending";
+import { dailyStat, paceStat, targetStat } from "./allowance-stats";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const GRID_GAP = 8;
 
-type StatItem = {
+export type StatItem = {
   displayValue: string;
   estimated?: boolean;
   title: string;
@@ -32,8 +32,10 @@ type StatItem = {
 
 type Props = Pick<PipeModel,
   "fed" | "spent" | "capacity" | "pendingFedAdjustment" | "sourceType" | "contributedFed" | "rule" | "cronNextDate"
+  | "createdAt" | "balancePeriodStart"
 > & {
-  monthlySpent: number | undefined;
+  hasChildren: boolean;
+  monthlySpending: MonthlySpendingTotals | undefined;
   monthlyFunding: MonthlyFunding | undefined;
   coverage?: Omit<ComponentProps<typeof CoverageDetails>, "source">;
   coverageProvided?: Omit<ComponentProps<typeof CoverageProvidedDetails>, "donor">;
@@ -92,27 +94,43 @@ function remainingStat(balances: Required<Pick<Props, "capacity" | "fed" | "spen
   };
 }
 
-export function StatisticsRow({
-  fed,
-  spent,
-  monthlySpent,
-  monthlyFunding,
-  capacity,
-  pendingFedAdjustment = 0,
-  sourceType,
-  contributedFed = 0,
-  rule,
-  cronNextDate,
-  coverage,
-  coverageProvided,
-  now,
-}: Props) {
+function deadlineStat(rule: "cron" | "self_destruct", deadline: number, now: number): StatItem {
+  const days = remainingUtcDays(now, deadline);
+  const event = rule === "self_destruct" ? "self-destroy" : "settle";
+  const date = new Date(deadline).toLocaleDateString("en-US", {
+    month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+  });
+  return {
+    id: "daysLeft",
+    title: "Days left",
+    icon: "timer-outline",
+    displayValue: String(days),
+    description: days === 0
+      ? `This pipe is due to ${event} automatically (scheduled for ${date} UTC).`
+      : `This pipe will ${event} automatically in ${days} ${days === 1 ? "day" : "days"} (${date} UTC).`,
+  };
+}
+
+export function StatisticsRow(props: Props) {
+  const {
+    fed,
+    spent,
+    monthlySpending,
+    monthlyFunding,
+    capacity,
+    pendingFedAdjustment = 0,
+    sourceType,
+    contributedFed = 0,
+    rule,
+    cronNextDate,
+    coverage,
+    coverageProvided,
+    hasChildren,
+    now,
+  } = props;
+  const allowance = pipeAllowance(props, { hasChildren, now, monthly: monthlySpending });
   const { fontScale } = useWindowDimensions();
   const [gridWidth, setGridWidth] = useState(0);
-  const progress = monthlySpent === undefined ? undefined : monthlySpendingProgress(capacity, monthlySpent, now);
-  const pace = progress?.pace;
-  const target = progress?.target;
-  const recovery = target?.recovery;
   const growth =
     sourceType === "boiler" && contributedFed !== 0
       ? ((fed - contributedFed) / contributedFed) * 100
@@ -122,10 +140,9 @@ export function StatisticsRow({
   const [selectedStatId, setSelectedStatId] = useState<string | null>(null);
   if (selectedStatId === "remaining" && !remaining) setSelectedStatId(null);
 
-  const daysLeft =
-    (rule === "cron" || rule === "self_destruct") && cronNextDate != null
-      ? Math.max(0, Math.ceil((cronNextDate - now) / DAY_MS))
-      : null;
+  const deadline = (rule === "cron" || rule === "self_destruct") && cronNextDate != null && Number.isFinite(cronNextDate)
+    ? deadlineStat(rule, cronNextDate, now)
+    : null;
 
   const stats: StatItem[] = [
     ...(sourceType === "boiler"
@@ -152,52 +169,9 @@ export function StatisticsRow({
       icon: "cash-outline",
       id: "monthlyFunding",
     },
-    {
-      displayValue: pace ? formatAmount(Math.round(pace.dailyAverageCents)) : "Loading",
-      title: capacity > 0 ? "Spent this month per day" : "Daily net spending",
-      description: pace ? (
-        <View className="gap-2">
-          <Text className="text-text text-sm">
-            {pace.dailyAverageCents < 0 ? "Net spending averaged " : "An average of "}
-            <Text className="text-errorMuted">{formatAmount(Math.round(pace.dailyAverageCents))}</Text>
-            {pace.dailyAverageCents < 0 ? " per day over " : " was spent per day over "}
-            <Text className="text-secondary">{pace.elapsedDays}</Text>
-            {" "}{pace.elapsedDays === 1 ? "day" : "days"} this month.
-          </Text>
-          <Text className="text-text text-sm">
-            Projected net spending for the month is{" "}
-            <Text className={pace.projectedCents > capacity ? "text-errorDark" : "text-primaryDark"}>
-              {formatAmount(pace.projectedCents)}
-            </Text>.
-          </Text>
-          {capacity !== 0 ? (
-            <Text className="text-text text-sm">
-              You would finish{" "}
-              <Text className={pace.projectedCents > capacity ? "text-error" : "text-primary"}>
-                {capacityComparison(capacity, pace.projectedCents)}
-              </Text>.
-            </Text>
-          ) : null}
-        </View>
-      ) : <Text className="text-muted text-sm">Loading monthly spending…</Text>,
-      icon: "calculate",
-      id: "pace",
-    },
-    {
-      displayValue: target === undefined ? "Loading"
-        : capacity < 0 ? repaymentProgress(target.difference).displayValue
-        : formatAmount(Math.round(target.difference)),
-      title: capacity < 0 ? "Repayment progress" : capacity === 0 ? "Refunds minus expenses" : "Accumulated allowance",
-      tone: target === undefined ? undefined : target.difference < 0 ? "negative" : "positive",
-      description: <MonthlyTargetDetails target={target} />,
-      guidance: recovery?.status === "recovering"
-        ? `Assuming no further spending, this value will be positive again in ${recovery.days} ${recovery.days === 1 ? "day" : "days"}.`
-        : recovery?.status === "exhausted"
-          ? "You’ve used up this month’s allowance. Avoid further spending this month."
-          : undefined,
-      icon: "playlist-add",
-      id: "target",
-    },
+    dailyStat(allowance, hasChildren, pendingFedAdjustment),
+    paceStat(allowance),
+    targetStat(allowance),
     ...(pendingFedAdjustment !== 0
       ? [
         {
@@ -248,17 +222,7 @@ export function StatisticsRow({
         id: "coverage",
       }
     ] : []),
-    ...(daysLeft != null && cronNextDate != null
-      ? [
-        {
-          displayValue: String(daysLeft),
-          title: "Days left",
-          description: `This pipe will ${rule === "self_destruct" ? "self-destroy" : "settle"} automatically in ${daysLeft} ${daysLeft === 1 ? "day" : "days"} (${new Date(cronNextDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}).`,
-          icon: "timer-outline" as IconName,
-          id: "daysLeft",
-        },
-      ]
-      : []),
+    ...(deadline ? [deadline] : []),
   ];
 
   // Reserve room for the icon, padding, and the longest amount without shrinking text.

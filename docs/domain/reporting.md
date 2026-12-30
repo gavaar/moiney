@@ -26,10 +26,9 @@ this is a projection, not an accounting write. Minimized tiles remain actual-onl
 [D008 execution](accounting.md#d008-rule-execution-and-cap-update) owns rule
 settlement; this section owns derived pipe-detail statistics.
 
-Pipe details use the selected pipe's signed [subtree capacity](accounting.md#pipe-balances-and-subtree-totals)
-directly, including any carry-over. A scheduled capacity update affects the target
-only once applied. A six-month budget therefore shows its full current capacity
-even when the next update adds just one month's funding.
+Pipe details show current [subtree capacity](accounting.md#pipe-balances-and-subtree-totals),
+including carry-over. A scheduled update changes that figure only once applied.
+Allowances and spending projections are independent of capacity.
 
 Detail bars show fed, capacity (including zero), nonzero boiler contributions,
 and spent on one scale. Only an instant-settlement leaf with zero tracked
@@ -71,36 +70,6 @@ later month. Allocations before tracking began may be missing in the first
 month. Do not infer them from current balances. Frozen monthly summaries do
 not store per-pipe funding.
 
-Average daily spending uses net logical spending from the shared live monthly
-report, not the settlement-tracked `spent` balance. It includes the selected pipe,
-current descendants, and preserved deleted descendants identified by retained
-ancestry. UTC month boundaries, day-of-month, and month length agree with that
-report; today counts as a full elapsed day. The card remains loading until the
-monthly totals and deletion scope are complete, rather than displaying partial
-totals as zero. Refunds can make the average negative. The month-end projection
-adds remaining days at the unrounded daily average and rounds the final result
-to integer cents. The projection compares net spending with signed capacity.
-A projection above capacity indicates overspending on a budget or a shortfall
-against a repayment target.
-
-The signed difference through today is
-`capacity * currentDay / daysInMonth - monthlySpent`. It uses the same complete
-live monthly total and inclusive UTC calendar as average daily spending.
-Fractional cents are retained until display.
-
-- Positive capacity gives a daily allowance. A negative difference shows the
-  number of days until it becomes strictly positive with no further spending,
-  or an exhausted allowance if it cannot recover this month.
-- Negative capacity gives a daily repayment target. A positive difference means
-  ahead of target and a negative one means behind. Progress compares net
-  expenses and refunds with the target. It excludes transfers and funding,
-  so it cannot establish actual debt repaid.
-- Zero capacity shows refunds minus expenses, without repayment or allowance
-  guidance.
-
-See [external settlement adjustments](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending)
-for their effect on funding.
-
 ### Pipe accounting periods
 
 Parents and leaves with manual, instant or spending-limit settlement use the
@@ -116,9 +85,10 @@ length, even when execution is delayed. A missing start or a period with no
 countable days leaves elapsed progress unavailable. A known deadline still
 determines remaining days.
 
-The current balance is always `fed - spent`. Pending adjustments affect
-settlement and stay out of current spending power. Timed and self-destruct
-leaves use `fed` as the period budget and `spent` as period spending.
+The current balance is always `fed - spent`. Pending
+[external adjustments](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending)
+affect settlement and stay out of current spending power. Timed and
+self-destruct leaves use `fed` as the period budget and `spent` as period spending.
 
 Calendar periods use the subtree's net logical spending for the month,
 including retained deleted descendants. Derive the budget by adding the
@@ -127,12 +97,15 @@ before coverage or redistribution. Locally paid net spending equals total
 net spending minus the signed portion paid or refunded through another tree.
 This keeps external payments in spending progress without changing the budget
 when their pending adjustments clear. Funding changes still change the budget.
-Until the live report is complete, only the current balance is available for
-calendar periods.
+While the live report loads, calendar periods still show daily guidance
+from the current balance. Accumulated progress and pace wait for the full
+report and deletion scope. Timed and self-destruct leaves can show both
+independently of the report.
 
 Daily allowance divides the signed current balance by the remaining days.
 A positive result indicates spending money per day and a negative result
-indicates repayment per day. Once the period is due, daily guidance stops.
+indicates repayment per day. Parents spread the entire subtree balance over
+their own remaining days. Once the period is due, daily guidance stops.
 
 The daily target divides the signed period budget by the full period length.
 Accumulated allowance is `budget * elapsedDays / totalDays - periodSpending`.
@@ -145,7 +118,11 @@ For a positive budget, a negative accumulated allowance recovers on the
 first day the accrued target strictly exceeds spending, assuming no further
 activity. If spending already reaches the full budget, the shortfall cannot
 recover during this period. Zero and negative budgets accrue no positive
-allowance, so time alone cannot close a shortfall.
+allowance, so time alone cannot close a shortfall. A zero budget shows
+refunds minus expenses. With a negative budget, positive progress means
+ahead of the repayment target and negative means behind. Progress compares
+net spending with a funding-derived target. It does not measure actual
+repayments.
 
 Average daily net spending divides period spending by elapsed days. Project
 that unrounded rate across the full period, counting today once. Round the

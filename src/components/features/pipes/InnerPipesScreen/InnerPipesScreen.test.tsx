@@ -357,11 +357,19 @@ describe("InnerPipesScreen", () => {
     expect(screen.getByDisplayValue("today")).toBe(repeat);
   });
 
-  it("shows monthly funding and spending alongside full capacity for a six-month rule", () => {
+  it("shows monthly funding separately from a six-month settlement period", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.UTC(2026, 6, 15, 12));
+    vi.setSystemTime(Date.UTC(2026, 5, 10, 12));
     try {
-      const pipe = { ...childPipe1, spent: 0, rule: "cron", capUpdateValue: 60000, cronInterval: { interval: 6, unit: "months" } };
+      const pipe = {
+        ...childPipe1,
+        fed: 90500,
+        spent: 64400,
+        rule: "cron",
+        balancePeriodStart: Date.UTC(2026, 0, 1, 5),
+        cronNextDate: Date.UTC(2026, 6, 1, 5),
+        cronInterval: { interval: 6, unit: "months" },
+      };
       mockMonthlySpending = [{ pipeId: pipe.id, netSpendingCents: 45000 }];
       mockMonthlyFunding = [{ pipeId: pipe.id, targetPipeId: "owner", amountCents: 10000 }];
       mockUsePipeSelection.mockReturnValue({
@@ -372,10 +380,11 @@ describe("InnerPipesScreen", () => {
         pipesById: { [pipe.id]: pipe },
       });
       render(<InnerPipesScreen />);
-      expect(screen.getByRole("button", { name: "Spent this month per day, 30.00" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Daily net spending, 4.00" })).toBeDefined();
       expect(screen.getByRole("button", { name: "Monthly net funding, +100.00" })).toBeDefined();
-      expect(screen.getByRole("button", { name: "Remaining capacity, 1,000.00" })).toBeDefined();
-      expect(screen.getByRole("button", { name: "Accumulated allowance, 33.87" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Remaining capacity, 356.00" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Daily allowance, 12.43" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Accumulated allowance, 161.00" })).toBeDefined();
     } finally {
       vi.useRealTimers();
     }
