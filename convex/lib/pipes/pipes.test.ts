@@ -1164,6 +1164,8 @@ describe("computeCronIntervalProgress", () => {
 });
 
 describe("executePipeRule", () => {
+  const now = Date.UTC(2026, 5, 15, 13);
+
   function mockCtx(pipe: any) {
     return {
       db: {
@@ -1176,7 +1178,7 @@ describe("executePipeRule", () => {
   it("throws when the pipe is not found", async () => {
     const ctx = mockCtx(null);
 
-    await expect(executePipeRule(ctx, "pipe-1" as any)).rejects.toThrow(
+    await expect(executePipeRule(ctx, "pipe-1" as any, { now })).rejects.toThrow(
       "Pipe not found",
     );
   });
@@ -1184,7 +1186,7 @@ describe("executePipeRule", () => {
   it("patches fed to leftover and resets spent when no capUpdateValue", async () => {
     const ctx = mockCtx({ _id: "pipe-1", fed: 500, spent: 200, capacity: 1000 });
 
-    await executePipeRule(ctx, "pipe-1" as any);
+    await executePipeRule(ctx, "pipe-1" as any, { now });
 
     expect(ctx.db.patch).toHaveBeenCalledWith("pipes", "pipe-1", {
       fed: 300,
@@ -1207,7 +1209,7 @@ describe("executePipeRule", () => {
         capUpdateValue,
       });
 
-      await executePipeRule(ctx, "pipe-1" as any);
+      await executePipeRule(ctx, "pipe-1" as any, { now });
 
       expect(ctx.db.patch).toHaveBeenCalledWith("pipes", "pipe-1", {
         fed: fedExpected,
@@ -1226,7 +1228,7 @@ describe("executePipeRule", () => {
       capUpdateValue: 100,
     });
 
-    await executePipeRule(ctx, "pipe-1" as any);
+    await executePipeRule(ctx, "pipe-1" as any, { now });
 
     expect(ctx.db.patch).toHaveBeenCalledWith("pipes", "pipe-1", {
       fed: 300,
@@ -1247,7 +1249,7 @@ describe("executePipeRule", () => {
       cronNextDate: Date.UTC(2099, 0, 1, 12),
     });
 
-    await executePipeRule(ctx, "pipe-1" as any);
+    await executePipeRule(ctx, "pipe-1" as any, { now });
 
     expect(ctx.db.patch).toHaveBeenCalledWith("pipes", "pipe-1", {
       fed: 300,
@@ -1268,9 +1270,7 @@ describe("executePipeRule", () => {
       cronNextDate: Date.UTC(2026, 5, 15, 12),
     });
 
-    await executePipeRule(ctx, "pipe-1" as any, {
-      now: Date.UTC(2026, 5, 15, 13),
-    });
+    await executePipeRule(ctx, "pipe-1" as any, { now });
 
     expect(ctx.db.patch).toHaveBeenCalledWith("pipes", "pipe-1", {
       fed: 300,

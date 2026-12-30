@@ -25,12 +25,12 @@ export async function executePipeRule(
   ctx: MutationCtx,
   pipeId: Id<"pipes">,
   opts: {
-    now?: number;
+    now: number;
     pipe?: Doc<"pipes">;
     cause?: SettlementCause;
-  } = {},
+  },
 ) {
-  const { now = Date.now(), pipe: cachedPipe } = opts;
+  const { now, pipe: cachedPipe } = opts;
   const pipe = cachedPipe ?? (await ctx.db.get("pipes", pipeId));
   if (!pipe) throw new Error("Pipe not found");
 

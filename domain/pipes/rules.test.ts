@@ -1,8 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { buildPipeRulePatch, monthlyParentRule, selfDestructProgress, topologyRulePatch } from "./rules";
+import { buildPipeRulePatch, matchesPipeRule, monthlyParentRule, selfDestructProgress, topologyRulePatch } from "./rules";
 
 const now = Date.UTC(2026, 8, 20, 17);
 const deadline = Date.UTC(2026, 8, 21, 5);
+
+describe("matching a saved pipe rule", () => {
+  const pipe = {
+    capacity: 0,
+    rule: "cron",
+    cronInterval: { interval: 1, unit: "months" },
+    cronNextDate: deadline,
+    capUpdateValue: 100,
+  } as const;
+  const command = { rule: "cron", ...pipe.cronInterval, starting: Date.UTC(2026, 8, 21, 12), capUpdateValue: 100 } as const;
+
+  it("ignores the hour on the saved UTC day even when the update is overdue", () => {
+    expect(matchesPipeRule(pipe, command)).toBe(true);
+    expect(buildPipeRulePatch(pipe, command, deadline + 86400000)).toBeNull();
+  });
+
+  it.each([
+    { rule: "instant_settlement" },
+    { interval: 2 },
+    { unit: "days" },
+    { starting: deadline + 86400000 },
+    { capUpdateValue: 0 },
+  ] as const)("detects a changed schedule or update (%j)", change => {
+    expect(matchesPipeRule(pipe, { ...command, ...change })).toBe(false);
+  });
+
+  it("requires the stored schedule fields", () => {
+    expect(matchesPipeRule({ ...pipe, cronInterval: undefined }, command)).toBe(false);
+    expect(matchesPipeRule({ ...pipe, cronNextDate: undefined }, command)).toBe(false);
+  });
+
+  it("compares the active fields for manual, spending and deletion rules", () => {
+    expect(matchesPipeRule({ capacity: 0 }, { rule: null })).toBe(true);
+    expect(matchesPipeRule({ capacity: 0, rule: "spend_overflow" }, { rule: "spend_overflow", capUpdateValue: 0 })).toBe(false);
+    expect(matchesPipeRule({ ...pipe, rule: "self_destruct" }, { rule: "self_destruct", starting: command.starting })).toBe(true);
+  });
+});
 
 describe("pipe rule configuration", () => {
   it("normalizes deletion to 05:00 UTC and stores a fractional-day countdown", () => {

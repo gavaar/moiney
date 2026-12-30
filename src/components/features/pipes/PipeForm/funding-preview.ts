@@ -1,5 +1,4 @@
 import { computePipeTree, outstandingDebt, pipeFundingMode, recalculatePipes, type FundingMode } from "@domain/pipes";
-import { buildPipeRulePatch } from "@domain/pipes/rules";
 import { ownBalances } from "@features/pipes/data/ownBalances";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import { formatAmount } from "@/lib/format";
@@ -14,7 +13,7 @@ type FundingPipe = {
   fed: number;
 };
 
-export function automaticFundingWarning(command: PipeCommand, catalog: readonly PipeModel[], now: number) {
+export function automaticFundingWarning(command: PipeCommand, catalog: readonly PipeModel[], capacityChange: number) {
   if (command.type === "addFeed") return;
   let before = 0;
   let spent = 0;
@@ -44,15 +43,7 @@ export function automaticFundingWarning(command: PipeCommand, catalog: readonly 
     target.capacity = capacity ?? target.capacity;
   }
 
-  const { ruleConfig } = command.args;
-  if (ruleConfig?.rule === "cron") {
-    try {
-      target.capacity = buildPipeRulePatch(target, ruleConfig, now)?.capacity ?? target.capacity;
-    } catch {
-      // A backdated credit outside the supported range cannot be saved.
-      return;
-    }
-  }
+  target.capacity += capacityChange;
   const projected = recalculatePipes([...pipes.values()]).map(update => ({
     ...update, parentId: pipes.get(update._id)?.parentId,
   }));

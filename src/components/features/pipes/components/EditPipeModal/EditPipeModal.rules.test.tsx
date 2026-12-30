@@ -4,7 +4,6 @@ import { act, render as renderComponent, screen, fireEvent } from "@testing-libr
 import { ConfirmModalProvider } from "@ui/ConfirmModal";
 import type { Id } from "@convex/_generated/dataModel";
 import type { PipeModel } from "@features/pipes/data/pipes";
-import { computeElapsedIntervals } from "@domain/scheduling";
 import { EditPipeModal } from "./EditPipeModal";
 
 vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => true }));
@@ -103,9 +102,11 @@ describe("pipe behavior editing", () => {
     expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ ruleConfig: expect.objectContaining({ capUpdateValue: 10000, interval: 1, unit: "months" }) }));
   });
   it("uses the normalized installment schedule in backdated-credit warnings", () => {
-    open(timed({ capUpdateValue: 120000, cronInterval: { interval: 1, unit: "years" } })); click("Spread over"); click("Monthly");
-    const elapsed = computeElapsedIntervals(Date.UTC(2026, 0, 15, 12), 1, "months", Date.now());
-    expect(screen.getByText(`Saving adds ${(elapsed * 100).toFixed(2)} capacity for the ${elapsed} months since the starting date.`)).toBeTruthy();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 3, 14, 12));
+    open(timed({ capUpdateValue: 120000, cronInterval: { interval: 1, unit: "years" } }));
+    click("Spread over"); click("Monthly");
+    expect(screen.getByText(/Saving adds 200.00 to capacity/)).toBeTruthy();
   });
   it("allows choosing installments but omits their preview when capacity update is zero", () => {
     open(timed({ capUpdateValue: 0, cronInterval: { interval: 1, unit: "years" } }));
@@ -164,16 +165,41 @@ describe("pipe behavior editing", () => {
     open(timed()); expect(screen.queryByRole("button", { name: "Run now" })).toBeNull(); await submit();
     expect(h.update).not.toHaveBeenCalled(); expect(h.run).not.toHaveBeenCalled();
   });
-  it("shows accrued credit for a backdated schedule", () => {
-    open(timed()); const elapsed = computeElapsedIntervals(Date.UTC(2026, 0, 15, 12), 1, "months", Date.now());
-    expect(screen.getByText(`Saving adds ${(elapsed * 50).toFixed(2)} capacity for the ${elapsed} months since the starting date.`)).toBeTruthy();
+  it("omits backdated credit when an overdue schedule is unchanged", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 3, 16, 12));
+    open(timed());
+    expect(screen.queryByText(/Saving adds/)).toBeNull();
   });
-  it("updates accrued credit when the capacity update changes", () => {
-    open(timed()); cap("100"); const elapsed = computeElapsedIntervals(Date.UTC(2026, 0, 15, 12), 1, "months", Date.now());
-    expect(screen.getByText(`Saving adds ${(elapsed * 100).toFixed(2)} capacity for the ${elapsed} months since the starting date.`)).toBeTruthy();
+  it.each([
+    { hour: 4, credit: "100.00" },
+    { hour: 5, credit: "200.00" },
+  ])("counts only updates due at the 05:00 UTC cutoff (hour $hour)", ({ hour, credit }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 2, 15, hour));
+    open(timed());
+    cap("100");
+    expect(screen.getByText(text => text.includes(`Saving adds ${credit} to capacity`))).toBeTruthy();
+    click("Change Cap update sign, currently positive");
+    expect(screen.getByText(text => text.includes(`Saving reduces capacity by ${credit}`))).toBeTruthy();
+  });
+  it("explains an out-of-range backdated update and clears it after correction", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 2, 15, 5));
+    open(timed());
+    cap("1000000000");
+    expect(screen.getByRole("alert").textContent).toContain("outside the supported range");
+    expect(screen.getByRole("button", { name: "Submit" }).getAttribute("aria-disabled")).toBe("true");
+    cap("10");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/Saving adds 20.00 to capacity/)).toBeTruthy();
   });
   it("hides accrued-credit warnings when capacity update becomes zero", () => { open(timed()); cap("0"); expect(screen.queryByText(/Saving adds/)).toBeNull(); });
-  it("hides accrued-credit warnings for future starts", () => { open(timed({ cronNextDate: Date.UTC(2099, 0, 15, 12) })); expect(screen.queryByText(/Saving adds/)).toBeNull(); });
+  it("hides accrued-credit warnings for future starts", () => {
+    open(timed({ cronNextDate: Date.UTC(2099, 0, 15, 12) }));
+    cap("100");
+    expect(screen.queryByText(/Saving adds/)).toBeNull();
+  });
   it("reports save failures without closing", async () => {
     h.update.mockRejectedValueOnce(new Error("boom")); const close = vi.fn(); open(pipe({ rule: "instant_settlement" }), close); kind("Manual"); await submit();
     expect(h.alert.error).toHaveBeenCalledWith("boom"); expect(close).not.toHaveBeenCalled();

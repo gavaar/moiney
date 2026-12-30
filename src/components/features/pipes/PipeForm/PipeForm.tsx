@@ -86,8 +86,9 @@ export function PipeForm(props: PipeFormProps) {
   const needsAcknowledgement = warnings.length > 0 && !warningsAcknowledged;
   const { root, canRun } = policy;
   const submission = preparePipeSubmission(draft, context, validationTime);
+  const formError = submission.status === "invalid" && submission.showInline ? submission.error : submitError;
   const fundingWarning = submission.status === "ready"
-    ? automaticFundingWarning(submission.command, all, validationTime)
+    ? automaticFundingWarning(submission.command, all, submission.capacityChange)
     : undefined;
   const valid = submission.status !== "invalid";
 
@@ -157,6 +158,7 @@ export function PipeForm(props: PipeFormProps) {
       loading: isLoading,
       draft,
       now: validationTime,
+      capacityChange: submission.status === "ready" ? submission.capacityChange : 0,
       policy,
       typePickerInitiallyExpanded: props.mode === "create" && props.typePickerInitiallyExpanded === true,
     }),
@@ -189,7 +191,7 @@ export function PipeForm(props: PipeFormProps) {
         {canRun && hasUnsavedChanges ? <Text className="text-sm text-muted">
           {submission.status === "ready" ? "Save changes before running." : "Save the edited type, or reset changes before running."}
         </Text> : null}
-        {submitError ? <Text accessibilityRole="alert" className="text-sm text-error">{submitError}</Text> : null}
+        {formError ? <Text accessibilityRole="alert" className="text-sm text-error">{formError}</Text> : null}
         {contingencyNotice ? <Text className="text-sm text-warning">{contingencyNotice}</Text> : null}
       </View>}
     />

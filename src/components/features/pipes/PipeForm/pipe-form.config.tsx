@@ -24,9 +24,10 @@ function fundingDescription(automatic: boolean, loan: boolean) {
     : "This pipe won’t automatically take funds from its owner or return excess funds.";
 }
 
-export function buildPipeForm({ pipes, catalog, disabled, loading, draft, now, policy, typePickerInitiallyExpanded }: {
+export function buildPipeForm({ pipes, catalog, disabled, loading, draft, now, policy, capacityChange, typePickerInitiallyExpanded }: {
   pipes: readonly PipeModel[]; catalog: readonly PipeModel[]; disabled: boolean; loading: boolean; draft: PipeDraft; now: number;
   policy: PipeFormPolicy;
+  capacityChange: number;
   typePickerInitiallyExpanded: boolean;
 }): readonly FormPage<PipeFormValues>[] {
   const { form, page, row, input } = formBuilder<PipeFormValues>({ defaults: { disabled } });
@@ -39,7 +40,7 @@ export function buildPipeForm({ pipes, catalog, disabled, loading, draft, now, p
   const contingency = buildPipeTree(catalog, contingencyOptions.map(pipe => pipe.id));
 
   const capacity = policy.capacity ?? 0;
-  const ruleRows = buildRuleRows(pipeRuleDraft(draft), { capacity, disabled, now });
+  const ruleRows = buildRuleRows(pipeRuleDraft(draft), { capacity, capacityChange, disabled, now });
   const { kind, icon, name, description, priority, automaticFunding, contributed, amount, ownerId, pipeCapacity, contingencyPipeId } = {
     kind: input("kind",
       {

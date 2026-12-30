@@ -1,11 +1,11 @@
 import type { FunctionArgs } from "convex/server";
 import type { api } from "@convex/_generated/api";
 import { formatMoneyInput, parseMoney } from "@domain/money";
+import { buildPipeRulePatch, matchesPipeRule } from "@domain/pipes/rules";
 import { pipeFundingMode } from "@domain/pipes";
 import { previewChildContingencyOptions, prepareContingencyEligibility } from "@domain/pipes/contingencyEligibility";
 import type { PipeModel } from "@features/pipes/data/pipes";
-import { ruleConfigurationFromDraft, ruleDraftValues, validateRuleDraft } from "@features/pipes/rules/rule-draft";
-import { hasRuleDiff } from "@features/pipes/rules/helpers";
+import { ruleConfigurationFromDraft, validateRuleDraft } from "@features/pipes/rules/rule-draft";
 import { safeIconName } from "@ui/Icon";
 import { pipeRuleDraft, type PipeDraft } from "./pipe-draft";
 import { isFeedKind } from "@features/pipes/rules/config";
@@ -15,7 +15,10 @@ export type PipeCommand =
   | { type: "update"; args: FunctionArgs<typeof api.pipes.updatePipe> }
   | { type: "addFeed"; args: FunctionArgs<typeof api.pipes.addFeed> }
   | { type: "addPipe"; args: FunctionArgs<typeof api.pipes.addPipe> };
-type Submission = { status: "invalid"; error: string } | { status: "unchanged" } | { status: "ready"; command: PipeCommand };
+type Submission =
+  | { status: "invalid"; error: string; showInline?: true }
+  | { status: "unchanged" }
+  | { status: "ready"; command: PipeCommand; capacityChange: number };
 
 export function validatePipeName(value: string, minimum = 3): string | undefined {
   if (!value.trim()) return "Name is required";
@@ -99,20 +102,25 @@ function pipeUpdateFromDraft(pipe: PipeModel, draft: PipeDraft, policy: PipeForm
   }
   if (!policy.accountingEditable) return command;
   if (policy.capacity !== pipe.capacity) command.capacity = policy.capacity;
-  const values = ruleDraftValues(pipeRuleDraft(draft));
-  if (hasRuleDiff({
-    pipe,
-    selectedRule: values.selectedRule,
-    isCron: values.selectedRule === "cron",
-    capNumber: values.effectiveCron.capUpdateValue,
-    interval: values.effectiveCron.interval,
-    unit: values.effectiveCron.unit,
-    starting: values.starting,
-  })) command.ruleConfig = ruleConfigurationFromDraft(pipeRuleDraft(draft));
+  const ruleConfig = ruleConfigurationFromDraft(pipeRuleDraft(draft));
+  if (!matchesPipeRule(pipe, ruleConfig)) command.ruleConfig = ruleConfig;
   if (draft.contingencyPipeId !== (pipe.contingencyPipeId ?? null)) {
     command.contingencyPipeId = contingency?.id ?? null;
   }
   return command;
+}
+
+/** Preview the schedule actually submitted, including normalized installments. */
+function preparePipeCommand(command: Exclude<PipeCommand, { type: "addFeed" }>, capacity: number, now: number): Submission {
+  if (command.args.ruleConfig?.rule !== "cron") {
+    return { status: "ready", command, capacityChange: 0 };
+  }
+  try {
+    const patch = buildPipeRulePatch({ capacity }, command.args.ruleConfig, now);
+    return { status: "ready", command, capacityChange: (patch?.capacity ?? capacity) - capacity };
+  } catch {
+    return { status: "invalid", showInline: true, error: "The scheduled capacity change is outside the supported range." };
+  }
 }
 
 /** Validate only the active form, then construct a command from those same fields. */
@@ -141,10 +149,11 @@ export function preparePipeSubmission(draft: PipeDraft, context: PipeFormContext
   const contingency = policy.contingencyOptions.find(item => item.id === draft.contingencyPipeId);
   if (pipe) {
     const args = pipeUpdateFromDraft(pipe, draft, policy, contingency);
-    return Object.keys(args).length === 1 ? { status: "unchanged" } : { status: "ready", command: { type: "update", args } };
+    return Object.keys(args).length === 1 ? { status: "unchanged" } : preparePipeCommand({ type: "update", args }, args.capacity ?? pipe.capacity, now);
   }
   if (policy.root) return {
     status: "ready",
+    capacityChange: 0,
     command: {
       type: "addFeed",
       args: {
@@ -158,21 +167,19 @@ export function preparePipeSubmission(draft: PipeDraft, context: PipeFormContext
     },
   };
   if (!owner) return invalid("Select an owner pipe");
-  return {
-    status: "ready",
-    command: {
-      type: "addPipe",
-      args: {
-        parentId: owner.id,
-        name: draft.name.trim(),
-        description: draft.description || undefined,
-        icon: draft.icon || "pipe",
-        priority: draft.priority,
-        fundingMode: draft.automaticFunding ? "automatic" : "manual",
-        capacity: policy.capacity ?? 0,
-        ...(draft.kind === "none" ? {} : { ruleConfig: ruleConfigurationFromDraft(pipeRuleDraft(draft)) }),
-        ...(contingency ? { contingencyPipeId: contingency.id } : {}),
-      },
+  const capacity = policy.capacity ?? 0;
+  return preparePipeCommand({
+    type: "addPipe",
+    args: {
+      parentId: owner.id,
+      name: draft.name.trim(),
+      description: draft.description || undefined,
+      icon: draft.icon || "pipe",
+      priority: draft.priority,
+      fundingMode: draft.automaticFunding ? "automatic" : "manual",
+      capacity,
+      ...(draft.kind === "none" ? {} : { ruleConfig: ruleConfigurationFromDraft(pipeRuleDraft(draft)) }),
+      ...(contingency ? { contingencyPipeId: contingency.id } : {}),
     },
-  };
+  }, capacity, now);
 }

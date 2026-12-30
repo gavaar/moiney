@@ -2,6 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../_generated/api";
+import { createTransactionOperation, deleteEventFinancialOperation, editEventFinancialOperation } from "../lib/transactions/operations";
 import schema from "../schema";
 import { modules } from "../test.setup";
 
@@ -34,6 +35,41 @@ async function setup() {
 }
 
 describe("Convex boundaries: settlement history", () => {
+  it.each(["create", "edit", "delete"])("uses the operation clock for a spending-limit settlement on %s", async mode => {
+    const { t, auth, pipeId, userId, now } = await setup();
+    const executedAt = now + 1000;
+    await t.run(async ctx => {
+      const parentId = await ctx.db.insert("pipes", {
+        userId, name: "Main", icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0,
+      });
+      await ctx.db.patch("pipes", pipeId, {
+        parentId,
+        rule: "spend_overflow",
+        fundingMode: "manual",
+        spent: 0,
+        pendingFedAdjustment: 0,
+        cronNextDate: undefined,
+        cronInterval: undefined,
+        capUpdateValue: undefined,
+      });
+      const expense = { title: "Tea", value: -4000, date: now - 86400000 };
+      if (mode === "create") {
+        await createTransactionOperation(ctx, userId, { ...expense, from: pipeId }, executedAt);
+      } else if (mode === "edit") {
+        const operationId = await createTransactionOperation(ctx, userId, { ...expense, from: pipeId, value: -100 }, now);
+        await editEventFinancialOperation(ctx, userId, { operationId, ...expense }, executedAt);
+      } else {
+        const refundId = await createTransactionOperation(ctx, userId, { ...expense, from: pipeId, value: 100 }, now);
+        await createTransactionOperation(ctx, userId, { ...expense, from: pipeId }, now);
+        await deleteEventFinancialOperation(ctx, userId, refundId, executedAt);
+      }
+    });
+    const pipe = await t.run(ctx => ctx.db.get("pipes", pipeId));
+    expect(pipe?.balancePeriodStart).toBe(executedAt);
+    const history = await auth.query(api.events.latest, { pipeId });
+    expect(history.find(event => event.type === "settlement")).toMatchObject({ occurredAt: executedAt });
+  });
+
   it("includes settlement rows in ordinary history queries without a client opt-in", async () => {
     const { auth, pipeId } = await setup();
     await auth.mutation(api.pipes.executePipeRuleNow, { pipeId });

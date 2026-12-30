@@ -148,6 +148,7 @@ describe("unified pipe creation", () => {
     choose("Next step");
     fireEvent.change(screen.getByLabelText("Cap update"), { target: { value: "5" } });
     expect(screen.getByRole("alert").textContent).toContain("25.00 from the owner");
+    expect(screen.getByText(/Saving adds 15.00 to capacity/)).toBeTruthy();
   });
 
   it("previews only the funds an intermediate pipe can receive, excluding its manual children", async () => {

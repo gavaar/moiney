@@ -42,6 +42,20 @@ export function selfDestructProgress(deadline: number, intervalDays: number, now
   return Math.min(1, Math.max(0, 1 - (deadline - now) / duration));
 }
 
+/** The date picker edits a UTC day, while stored schedules include the execution hour. */
+export function matchesPipeRule(pipe: RuleState, command: RuleConfiguration): boolean {
+  if (pipe.rule !== (command.rule ?? undefined)) return false;
+  if (command.rule == null) return true;
+  if (command.rule === "self_destruct") {
+    return command.starting !== undefined && selfDestructDeadline(command.starting) === pipe.cronNextDate;
+  }
+  if (pipe.capUpdateValue !== command.capUpdateValue) return false;
+  if (command.rule !== "cron") return true;
+  return pipe.cronInterval !== undefined && pipe.cronNextDate !== undefined && command.starting !== undefined &&
+    command.interval === pipe.cronInterval.interval && command.unit === pipe.cronInterval.unit &&
+    Math.floor(command.starting / DAY_MS) === Math.floor(pipe.cronNextDate / DAY_MS);
+}
+
 export function buildPipeRulePatch(pipe: RuleState, command: RuleConfiguration, now: number): PipeRulePatch | null {
   const patch: PipeRulePatch = {
     rule: command.rule ?? undefined,
@@ -67,10 +81,7 @@ export function buildPipeRulePatch(pipe: RuleState, command: RuleConfiguration, 
   if (!Number.isSafeInteger(command.interval) || command.interval <= 0 || !Number.isFinite(new Date(command.starting).getTime())) {
     throw new RuleConfigurationError("INVALID_CRON_SCHEDULE");
   }
-  if (pipe.rule === "cron" && pipe.cronNextDate !== undefined &&
-    command.capUpdateValue === pipe.capUpdateValue && command.interval === pipe.cronInterval?.interval &&
-    command.unit === pipe.cronInterval?.unit &&
-    Math.floor(command.starting / DAY_MS) === Math.floor(pipe.cronNextDate / DAY_MS)) return null;
+  if (matchesPipeRule(pipe, command)) return null;
   patch.cronInterval = { interval: command.interval, unit: command.unit };
   patch.cronNextDate = computeCronNextDate(command.starting, command.interval, command.unit, now);
   if (patch.capUpdateValue !== undefined) {

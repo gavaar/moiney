@@ -123,8 +123,10 @@ behavior. Inner pipes with manual settlement persist no automatic rule. Creation
 the pipe, selected rule, eligible contingency, and creation event. Inner-pipe editing
 can change behavior but not ownership or root/source type; details, capacity, rule,
 and contingency changes are saved atomically. Unchanged fields and rules are omitted so unrelated edits cannot
-overwrite live accounting or restart schedules. When capacity and a backdated cron
-rule change together, accrued credit is applied after the entered capacity.
+overwrite live accounting or restart schedules. For a new or changed backdated
+schedule, the form previews and save operation count the same occurrences due
+at 05:00 UTC. Their signed updates apply to the entered capacity before
+automatic funding. An unchanged overdue schedule stays pending.
 Adding the first child replaces the owner's leaf rule, including any scheduled
 deletion, with [monthly parent settlement](#d020-childless-root-settlement).
 Further children preserve the next occurrence, even if it is overdue.
@@ -152,10 +154,12 @@ fund an automatic child or sibling. Scheduled settlements transfer remainders
 before redistribution, so a donor can only cover later groups with funds it still
 holds. [Self-destruct](#d022-self-destruct-rules) uses deletion accounting.
 
-`instant_settlement` triggers whenever transaction creation or a value edit
+`instant_settlement` triggers whenever transaction creation, editing or deletion
 changes logical `spent`, in either direction. `spend_overflow` triggers when
 positive spending leaves `spent >= capacity`; refunds do not trigger it. Feeds
 and transfers have zero logical spending effects and do not trigger these rules.
+The operation's execution time sets the new balance period and any settlement
+history timestamp, even for a backdated transaction.
 
 An overdue cron execution settles once, applies `capUpdateValue` multiplied by
 the number of due occurrences, and advances `cronNextDate` once beyond the

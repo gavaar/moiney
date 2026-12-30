@@ -67,7 +67,7 @@ async function applyTransactionAccountingPlan(
   ctx: MutationCtx,
   plan: TransactionEditPlan<Id<"pipes">>,
   getPipe: ReturnType<typeof createCachedPipeReader>,
-  now = Date.now(),
+  now: number,
 ) {
   for (const delta of plan.deltas) {
     const pipe = await getPipe(delta.pipeId);
@@ -104,7 +104,7 @@ async function applyTransactionAccountingPlan(
         pipe.capacity,
       )
     ) {
-      await executePipeRule(ctx, delta.pipeId, { pipe });
+      await executePipeRule(ctx, delta.pipeId, { pipe, now });
     }
   }
   await reconcileAffectedPipeRoots(ctx, plan.affectedPipeIds, { getPipe, now });
@@ -218,16 +218,6 @@ export async function createTransactionOperation(
         ? { contributedFed: (destPipe.contributedFed ?? 0) + value }
         : {}),
     });
-    if (
-      shouldTriggerPipeRule(
-        destPipe.rule,
-        to.spentDelta,
-        destPipe.spent + to.spentDelta,
-        destPipe.capacity,
-      )
-    ) {
-      await executePipeRule(ctx, command.to);
-    }
 
     const operationId = await insertFinancialOperation(ctx, {
       userId,
@@ -313,7 +303,7 @@ export async function createTransactionOperation(
         pipe.capacity,
       )
     ) {
-      await executePipeRule(ctx, pipeId);
+      await executePipeRule(ctx, pipeId, { now });
     }
     await reconcileAffectedPipeRoots(
       ctx,
@@ -380,16 +370,6 @@ export async function createTransactionOperation(
         }
         : {}),
     });
-    if (
-      shouldTriggerPipeRule(
-        pipe.rule,
-        from.spentDelta,
-        pipe.spent,
-        pipe.capacity,
-      )
-    ) {
-      await executePipeRule(ctx, pipeId);
-    }
     await reconcileAffectedPipeRoots(ctx, [pipeId, command.to], { getPipe, now });
   } else {
     const sourceChildren = await ctx.db
@@ -411,7 +391,7 @@ export async function createTransactionOperation(
         pipe.capacity,
       )
     ) {
-      await executePipeRule(ctx, pipeId);
+      await executePipeRule(ctx, pipeId, { now });
     }
     await reconcileAffectedPipeRoots(ctx, [pipeId], { getPipe, now });
   }
@@ -717,13 +697,12 @@ async function editFinancialSnapshot(
 
 }
 
-export async function deleteEventFinancialOperation(ctx: MutationCtx, userId: Id<"users">, operationId: Id<"events">): Promise<void> {
+export async function deleteEventFinancialOperation(ctx: MutationCtx, userId: Id<"users">, operationId: Id<"events">, now: number): Promise<void> {
   const transaction = await readFinancialSnapshot(ctx, userId, operationId);
-  await deleteFinancialSnapshot(ctx, userId, transaction);
+  await deleteFinancialSnapshot(ctx, userId, transaction, now);
 }
 
-async function deleteFinancialSnapshot(ctx: MutationCtx, userId: Id<"users">, transaction: FinancialSnapshot): Promise<void> {
-
+async function deleteFinancialSnapshot(ctx: MutationCtx, userId: Id<"users">, transaction: FinancialSnapshot, now: number): Promise<void> {
   const getPipe = createCachedPipeReader(ctx);
   const pipeIds = [
     ...new Set([
@@ -747,6 +726,7 @@ async function deleteFinancialSnapshot(ctx: MutationCtx, userId: Id<"users">, tr
       ctx,
       planTransactionDeletion(structure, transaction.value),
       getPipe,
+      now,
     );
   } else {
     const survivingOwnedPipes = pipes.filter(
