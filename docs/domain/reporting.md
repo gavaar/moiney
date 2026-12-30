@@ -135,6 +135,18 @@ cents through the calculation and round only for display. A known start and
 end allow the full accumulated result to remain available while settlement
 is overdue.
 
+For a positive budget, a negative accumulated allowance recovers on the
+first day the accrued target strictly exceeds spending, assuming no further
+activity. If spending already reaches the full budget, the shortfall cannot
+recover during this period. Zero and negative budgets accrue no positive
+allowance, so time alone cannot close a shortfall.
+
+Average daily net spending divides period spending by elapsed days. Project
+that unrounded rate across the full period, counting today once. Round the
+final projection to whole cents, with half cents rounded away from zero.
+An estimate outside the safe integer range leaves the average available.
+Once the deadline arrives, the projection equals actual period spending.
+
 ## D016: Monthly Spending Statistics
 
 Status: Implemented
