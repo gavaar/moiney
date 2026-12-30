@@ -6,7 +6,7 @@ function utcDay(timestamp: number) {
   return Math.floor(timestamp / DAY_MS) * DAY_MS;
 }
 
-type PeriodPipe = {
+export type PeriodPipe = {
   rule?: PipeRule;
   createdAt?: number;
   balancePeriodStart?: number;

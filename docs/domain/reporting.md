@@ -124,6 +124,17 @@ when their pending adjustments clear. Funding changes still change the budget.
 Until the live report is complete, only the current balance is available for
 calendar periods.
 
+Daily allowance divides the signed current balance by the remaining days.
+A positive result indicates spending money per day and a negative result
+indicates repayment per day. Once the period is due, daily guidance stops.
+
+The daily target divides the signed period budget by the full period length.
+Accumulated allowance is `budget * elapsedDays / totalDays - periodSpending`.
+Changes to funding revise the target for the entire period. Keep fractional
+cents through the calculation and round only for display. A known start and
+end allow the full accumulated result to remain available while settlement
+is overdue.
+
 ## D016: Monthly Spending Statistics
 
 Status: Implemented
