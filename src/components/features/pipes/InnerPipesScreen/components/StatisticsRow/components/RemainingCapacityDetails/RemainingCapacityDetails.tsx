@@ -2,10 +2,10 @@ import { Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { settlementBalance } from "@domain/pipes";
 import { formatAmount } from "@/lib/format";
 import { colors } from "@/lib/styles";
-import { capacityComparison } from "../../capacity-comparison";
 
 type Props = {
   capacity: number;
+  remainingCents: number;
   spent: number;
   fed: number;
   pendingFedAdjustment: number;
@@ -13,6 +13,7 @@ type Props = {
 
 export function RemainingCapacityDetails({
   capacity,
+  remainingCents,
   spent,
   fed,
   pendingFedAdjustment,
@@ -25,15 +26,12 @@ export function RemainingCapacityDetails({
     { value: pendingFedAdjustment, color: colors.accent },
     { value: simple, color: colors.error },
   ];
-  const negativeExtent = Math.max(
-    -Math.min(capacity, 0),
-    spending.reduce((sum, segment) => sum - Math.min(segment.value, 0), 0),
-  );
+  const negativeExtent = spending.reduce((sum, segment) => sum - Math.min(segment.value, 0), 0);
   const positiveExtent = Math.max(
     capacity,
     spending.reduce((sum, segment) => sum + Math.max(segment.value, 0), 0),
   );
-  const range = negativeExtent + positiveExtent || 1;
+  const range = negativeExtent + positiveExtent;
   const zero = (negativeExtent / range) * 100;
   const funding = settlementBalance({ fed, spent, pendingFedAdjustment });
 
@@ -72,12 +70,7 @@ export function RemainingCapacityDetails({
             accessibilityLabel={`Capacity ${formatAmount(capacity)}`}
             style={{ height: rowHeight }}
           >
-            {capacity !== 0 ? (
-              <View style={[
-                segmentStyle(0, capacity),
-                { backgroundColor: colors.errorDark },
-              ]} />
-            ) : null}
+            <View style={[segmentStyle(0, capacity), { backgroundColor: colors.errorDark }]} />
           </View>
           <View
             accessible
@@ -89,7 +82,7 @@ export function RemainingCapacityDetails({
           </View>
           <View
             pointerEvents="none"
-            style={{ position: "absolute", left: `${zero}%`, top: 0, bottom: 0, width: 1, backgroundColor: colors.muted, transform: [{ translateX: zero === 100 ? -1 : 0 }] }}
+            style={{ position: "absolute", left: `${zero}%`, top: 0, bottom: 0, width: 1, backgroundColor: colors.muted }}
           />
         </View>
         <View className="gap-2 items-end">
@@ -105,9 +98,7 @@ export function RemainingCapacityDetails({
         The current capacity is <Text className="text-errorMuted">{formatAmount(capacity)}</Text>.
       </Text>
       <Text className="text-text text-sm mt-2">
-        {capacity < 0
-          ? `Tracked net spending of ${formatAmount(spent)} puts you ${capacityComparison(capacity, spent)}.`
-          : `After ${formatAmount(spent)} in currently tracked spending, ${formatAmount(capacity - spent)} remains.`}
+        {`After ${formatAmount(spent)} in currently tracked spending, ${formatAmount(remainingCents)} remains.`}
         {" Spending before the last settlement is not included."}
       </Text>
       <Text className="text-text text-sm mt-2">

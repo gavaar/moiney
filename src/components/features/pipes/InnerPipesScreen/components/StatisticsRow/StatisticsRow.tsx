@@ -5,6 +5,7 @@ import { Icon, type IconName } from "@ui/Icon";
 import { cn, colors } from "@/lib/styles";
 import { formatAmount, formatSignedAmount } from "@/lib/format";
 import type { PipeModel } from "@features/pipes/data/pipes";
+import { AmountRow } from "./components/AmountRow/AmountRow";
 import { MonthlyTargetDetails } from "./components/MonthlyTargetDetails/MonthlyTargetDetails";
 import { MonthlyFundingDetails } from "./components/MonthlyFundingDetails/MonthlyFundingDetails";
 import { capacityComparison, repaymentProgress } from "./capacity-comparison";
@@ -12,6 +13,7 @@ import { RemainingCapacityDetails } from "./components/RemainingCapacityDetails/
 import { CoverageDetails, CoverageProvidedDetails } from "./CoverageDetails";
 import { monthlySpendingProgress } from "@domain/statistics/monthlySpendingProgress";
 import type { MonthlyFunding } from "@domain/statistics/monthlyFunding";
+import { remainingCapacity } from "@domain/statistics/remainingCapacity";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GRID_GAP = 8;
@@ -44,6 +46,52 @@ function formatGrowthPercentage(value: number): string {
   return `${rounded > 0 ? "+" : ""}${rounded}%`;
 }
 
+function remainingStat(balances: Required<Pick<Props, "capacity" | "fed" | "spent" | "pendingFedAdjustment">>): StatItem | null {
+  const remaining = remainingCapacity(balances);
+  if (!remaining) return null;
+  if (remaining.kind === "budget") {
+    return {
+      id: "remaining",
+      title: "Remaining capacity",
+      icon: "circle-half-full",
+      displayValue: formatAmount(remaining.remainingCents),
+      description: <RemainingCapacityDetails {...balances} remainingCents={remaining.remainingCents} />,
+    };
+  }
+
+  const exceeded = remaining.remainingCents < 0;
+  const title = exceeded ? "Over borrowing limit" : "Unused borrowing limit";
+  const amount = Math.abs(remaining.remainingCents);
+  return {
+    id: "remaining",
+    title,
+    icon: exceeded ? "warning-outline" : "card-outline",
+    tone: exceeded ? "warning" : undefined,
+    displayValue: formatAmount(amount),
+    description: (
+      <View className="gap-2" style={{ width: 320, maxWidth: "100%" }}>
+        <View className="gap-1">
+          <AmountRow label="Funding" value={balances.fed} />
+          <AmountRow label="Tracked spending" value={balances.spent} />
+        </View>
+        <View className="gap-1 border-t border-border pt-2">
+          <AmountRow label="Outstanding debt" value={remaining.debtCents} />
+          <AmountRow label="Borrowing limit" value={remaining.limitCents} />
+        </View>
+        <View className="border-t border-border pt-2">
+          <AmountRow label={title} value={amount} highlighted={exceeded} />
+        </View>
+        <Text className="text-sm text-text">
+          Only a negative balance uses credit. The limit is a guide and does not block borrowing.
+        </Text>
+        {balances.pendingFedAdjustment !== 0 ? (
+          <Text className="text-sm text-muted">Pending adjustments apply at settlement.</Text>
+        ) : null}
+      </View>
+    ),
+  };
+}
+
 export function StatisticsRow({
   fed,
   spent,
@@ -70,7 +118,9 @@ export function StatisticsRow({
       ? ((fed - contributedFed) / contributedFed) * 100
       : null;
   const growthLabel = growth === null ? "N/A" : formatGrowthPercentage(growth);
+  const remaining = sourceType === "boiler" ? null : remainingStat({ capacity, fed, spent, pendingFedAdjustment });
   const [selectedStatId, setSelectedStatId] = useState<string | null>(null);
+  if (selectedStatId === "remaining" && !remaining) setSelectedStatId(null);
 
   const daysLeft =
     (rule === "cron" || rule === "self_destruct") && cronNextDate != null
@@ -94,17 +144,7 @@ export function StatisticsRow({
         },
       ]
       : []),
-    ...(sourceType !== "boiler"
-      ? [
-        {
-          displayValue: formatAmount(capacity - spent),
-          title: capacity < 0 ? "Remaining repayment target" : "Remaining capacity",
-          description: <RemainingCapacityDetails capacity={capacity} spent={spent} fed={fed} pendingFedAdjustment={pendingFedAdjustment} />,
-          icon: "circle-half-full" as IconName,
-          id: "remaining",
-        },
-      ]
-      : []),
+    ...(remaining ? [remaining] : []),
     {
       displayValue: monthlyFunding ? formatSignedAmount(monthlyFunding.netCents) : "Loading",
       title: "Monthly net funding",

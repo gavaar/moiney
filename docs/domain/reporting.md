@@ -42,14 +42,20 @@ including [inherited spending](deletion.md#d002-pipe-deletion-and-transaction-hi
 The breakdown uses current tracked amounts even when they cancel to zero.
 Monthly transaction totals and possible coverage are excluded.
 
-The non-boiler remaining amount is `capacity - spent` using tracked balances.
-For negative capacity this is the signed gap against the repayment target.
-The popover compares capacity and spent on one signed scale, splitting spent
+Boilers show growth in place of a capacity statistic. Other pipes hide the
+statistic at zero capacity. Positive capacity shows `capacity - spent` using
+tracked spending. The popover compares the two on one signed scale, splitting spent
 into the pending external adjustment and `spent - pendingFedAdjustment`.
 It also shows the funding balance before settlement as
 `fed - spent + (pendingFedAdjustment ?? 0)`, using shortfall wording when negative.
 This figure precedes coverage, [transfers to the parent](accounting.md#d008-rule-execution-and-cap-update)
 and automatic redistribution.
+
+Negative capacity sets an informational [borrowing limit](accounting.md#funding-mode)
+of `-capacity`. Outstanding debt is `max(0, spent - fed)` using the selected
+subtree's current balances. Pending adjustments apply only at settlement.
+Show the limit minus debt as unused credit, or the amount over the limit when
+debt exceeds it. A positive balance leaves the entire limit unused.
 
 Monthly net funding is the amount received minus the amount released across
 the selected subtree's boundary. The live UTC month includes the selected pipe,

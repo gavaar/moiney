@@ -73,11 +73,11 @@ describe("StatisticsRow", () => {
   it.each([
     { capacity: 90000, spent: 40000, pendingFedAdjustment: 25000, capacityLabel: "900.00", spentLabel: "400.00", externalLabel: "250.00", simpleLabel: "150.00" },
     { capacity: 10000, spent: 40000, pendingFedAdjustment: -25000, capacityLabel: "100.00", spentLabel: "400.00", externalLabel: "-250.00", simpleLabel: "650.00" },
-    { capacity: -10000, spent: -40000, pendingFedAdjustment: -25000, capacityLabel: "-100.00", spentLabel: "-400.00", externalLabel: "-250.00", simpleLabel: "-150.00" },
-    { capacity: 0, spent: 0, pendingFedAdjustment: 0, capacityLabel: "0.00", spentLabel: "0.00", externalLabel: "0.00", simpleLabel: "0.00" },
+    { capacity: 10000, spent: -40000, pendingFedAdjustment: -25000, capacityLabel: "100.00", spentLabel: "-400.00", externalLabel: "-250.00", simpleLabel: "-150.00" },
+    { capacity: 10000, spent: 0, pendingFedAdjustment: 0, capacityLabel: "100.00", spentLabel: "0.00", externalLabel: "0.00", simpleLabel: "0.00" },
   ])("exposes signed capacity and net spending breakdown: $spentLabel", async ({ capacityLabel, spentLabel, externalLabel, simpleLabel, ...props }) => {
     renderStatistics(props);
-    await userEvent.setup().click(screen.getByRole("button", { name: props.capacity < 0 ? /Remaining repayment target,/ : /Remaining capacity,/ }));
+    await userEvent.setup().click(screen.getByRole("button", { name: /Remaining capacity,/ }));
     expect(screen.getByRole("img", { name: `Capacity ${capacityLabel}` })).toBeDefined();
     expect(screen.getByRole("img", { name: `Spent ${spentLabel}: paid elsewhere ${externalLabel}, simple ${simpleLabel}` })).toBeDefined();
   });
@@ -90,6 +90,43 @@ describe("StatisticsRow", () => {
   it("shows a negative remaining capacity amount after exceeding the target", () => {
     renderStatistics({ spent: 100000 });
     expect(screen.getByRole("button", { name: "Remaining capacity, -100.00" })).toBeDefined();
+  });
+
+  it("explains unused borrowing limit from current debt, before pending adjustments settle", () => {
+    renderStatistics({ capacity: -100000, fed: -30000, spent: 5000, pendingFedAdjustment: 5000 });
+    expect(screen.queryByRole("button", { name: /Remaining repayment target/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Unused borrowing limit, 650.00" }));
+    const details = within(screen.getByTestId("popover"));
+    expect(details.getByLabelText("Funding, -300.00")).toBeDefined();
+    expect(details.getByLabelText("Tracked spending, 50.00")).toBeDefined();
+    expect(details.getByLabelText("Borrowing limit, 1,000.00")).toBeDefined();
+    expect(details.getByLabelText("Outstanding debt, 350.00")).toBeDefined();
+    expect(details.getByLabelText("Unused borrowing limit, 650.00")).toBeDefined();
+    expect(details.getByText(/pending adjustments/i)).toBeDefined();
+  });
+
+  it("dismisses the open limit breakdown when capacity becomes zero", () => {
+    const now = Date.UTC(2026, 5, 1);
+    const { rerender } = renderStatistics({ now, capacity: -100000 });
+    fireEvent.click(screen.getByRole("button", { name: /Unused borrowing limit,/ }));
+    expect(screen.getByTestId("popover")).toBeDefined();
+    rerender(<StatisticsRow {...baseProps} now={now} capacity={0} />);
+    expect(screen.queryByTestId("popover")).toBeNull();
+    rerender(<StatisticsRow {...baseProps} now={now} />);
+    expect(screen.queryByTestId("popover")).toBeNull();
+  });
+
+  it("updates the borrowing limit breakdown when the balance crosses the limit", () => {
+    const props = { ...baseProps, capacity: -100000, fed: -100000, spent: 0, now: Date.UTC(2026, 5, 1) };
+    const { rerender } = render(<StatisticsRow {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Unused borrowing limit, 0.00" }));
+    rerender(<StatisticsRow {...props} spent={2500} />);
+    expect(screen.getByRole("button", { name: "Over borrowing limit, 25.00" })).toBeDefined();
+    expect(screen.getByLabelText("Outstanding debt, 1,025.00")).toBeDefined();
+    expect(within(screen.getByTestId("popover")).getByLabelText("Over borrowing limit, 25.00")).toBeDefined();
+    rerender(<StatisticsRow {...props} fed={5000} />);
+    expect(screen.getByRole("button", { name: "Unused borrowing limit, 1,000.00" })).toBeDefined();
+    expect(screen.getByLabelText("Outstanding debt, 0.00")).toBeDefined();
   });
 
   it.each([
@@ -183,8 +220,6 @@ describe("StatisticsRow", () => {
     monthlySpent, progress, today, forecast,
   }) => {
     renderStatistics({ capacity: -30000, spent: -5000, monthlySpent, now: Date.UTC(2026, 5, 15) });
-    fireEvent.click(screen.getByRole("button", { name: "Remaining repayment target, -250.00" }));
-    expect(screen.getByTestId("popover").textContent).toContain("250.00 short of the repayment target");
     fireEvent.click(screen.getByRole("button", { name: `Repayment progress, ${progress}` }));
     const details = screen.getByTestId("popover").textContent;
     expect(details).toContain("10.00 per day");

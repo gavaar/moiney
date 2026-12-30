@@ -675,16 +675,16 @@ describe("InnerPipesScreen", () => {
     expect(screen.getByTestId("bar-capacity-fill")).toBeDefined();
   });
 
-  it("renders statistics row", () => {
+  it("keeps funding statistics but hides remaining capacity on a zero-capacity pipe", () => {
     mockUsePipeSelection.mockReturnValue({
       ...baseMock,
       selectedPipePath: ["pipe-1"],
+      selectedPipe: { ...childPipe1, id: "pipe-1", capacity: 0 },
       selectedName: "Groceries",
     });
     render(<InnerPipesScreen />);
-    expect(
-      screen.getByRole("button", { name: "Remaining capacity, 0.00" }),
-    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Monthly net funding, 0.00" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Remaining capacity|borrowing limit/i })).toBeNull();
   });
 
   it("renders children of selected pipe in PipesList", () => {
