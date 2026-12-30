@@ -1,5 +1,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from "convex-test";
+import { register } from "@convex-dev/migrations/test";
 import { afterEach, expect, it, vi } from "vitest";
 import { internal } from "../_generated/api";
 import { insertHistoryOperation, replaceHistoryOperation } from "../lib/events/persistence";
@@ -70,6 +71,65 @@ async function setup({ duplicate = false, precedingJobs = 0, nested = false } = 
   }));
   return { ...ids, t, jobId, settlement, deletion, snapshot };
 }
+
+it("restores a legacy deletion once after repairing the live tree, without restating a captured month", async () => {
+  const { t, userId, parentId, root, sibling, jobId, snapshot } = await setup({ nested: true });
+  register(t);
+  const reportId = await t.run(async ctx => {
+    await ctx.db.patch("pipes", parentId, {
+      capacity: -100, rule: undefined, cronInterval: undefined, cronNextDate: undefined,
+    });
+    return ctx.db.insert("monthlySpendingStats", {
+      userId,
+      periodStart: Date.UTC(2026, 10, 1),
+      grossSpendingCents: 500,
+      refundCents: 0,
+      spendingTransactionCount: 1,
+      refundTransactionCount: 0,
+      largestSpendingTransactionCents: 500,
+      volumeCents: 300,
+    });
+  });
+  const report = () => t.run(ctx => ctx.db.get("monthlySpendingStats", reportId));
+  const frozen = await report();
+  const before = await snapshot();
+  expect((await t.query(preview, {})).candidates).toEqual([]);
+
+  const repairs = [
+    internal.migrations.m20261222_120000_normalizePipeSchedules,
+    internal.migrations.m20261227_140000_backfillFundingModes,
+    internal.migrations.m20261230_120000_clearParentCapacity,
+  ];
+  for (const migration of repairs) {
+    await t.mutation(migration, { dryRun: false, batchSize: 1 });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  }
+  const repaired = await snapshot();
+  expect(repaired.pipes).toEqual(before.pipes.map(pipe => ({
+    ...pipe,
+    ...(pipe._id === root ? {} : { fundingMode: "automatic" }),
+    ...(pipe._id === sibling ? {} : {
+      capacity: 0, rule: "cron", cronInterval: { interval: 1, unit: "months" }, cronNextDate: due,
+    }),
+  })));
+  expect(repaired.jobs).toEqual(before.jobs);
+  const correction = { jobId, parentId, delta: { fed: 100, spent: 100, pendingFedAdjustment: 0 } };
+  expect((await t.query(preview, {})).candidates).toEqual([correction]);
+  expect(await t.mutation(apply, { jobId })).toEqual(correction);
+  const after = await snapshot();
+  expect(after.pipes.find(pipe => pipe._id === parentId)).toMatchObject({ fed: 0, spent: 130, pendingFedAdjustment: 5 });
+  expect(after.pipes.find(pipe => pipe._id === sibling)?.fed).toBe(200);
+  expect(after.pipes.find(pipe => pipe._id === root)?.fed).toBe(50);
+  expect(after.events).toEqual(before.events);
+
+  for (const migration of repairs) {
+    await t.mutation(migration, { dryRun: false, reset: true });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  }
+  expect(await t.mutation(apply, { jobId })).toBeNull();
+  expect(await snapshot()).toEqual(after);
+  expect(await report()).toEqual(frozen);
+});
 
 it("previews without writes, restores the missing split and redistributes once", async () => {
   const { t, parentId, sibling, jobId, snapshot } = await setup();
