@@ -26,62 +26,126 @@ this is a projection, not an accounting write. Minimized tiles remain actual-onl
 [D008 execution](accounting.md#d008-rule-execution-and-cap-update) owns rule
 settlement; this section owns derived pipe-detail statistics.
 
-`expected` shows the monthly spending target from the next rule configuration.
-A leaf uses `capUpdateValue`, falling back to current `capacity`. Daily, monthly,
-and yearly cron values normalize to monthly integer cents using the current
-month and cron interval, rounding fractional cents to the nearest cent. A pipe
-with children sums its descendant leaves' normalized targets. This does not
-calculate post-rule capacity or include prior cycle leftover fed.
+Pipe details show current [subtree capacity](accounting.md#pipe-balances-and-subtree-totals),
+including carry-over. A scheduled update changes that figure only once applied.
+Allowances and spending projections are independent of capacity.
 
-Pipe detail bars show fed, expected when nonzero, contributed principal for
-boilers when nonzero, and spent unless the rule settles instantly. Operational
-capacity is not shown as a bar. The non-boiler "Remaining expected" statistic
-is `expected - spent`: it compares the monthly target to spending tracked since
-the last settlement, not to available liquidity or historical carry-over
-capacity. Its popover compares expected and spent on one signed scale, splitting
-spent into net pending external adjustment and `spent - pendingFedAdjustment`,
-not historical gross transaction categories. It also shows funding left as
+Detail bars show fed, capacity (including zero), nonzero boiler contributions,
+and spent on one scale. Only an instant-settlement leaf with zero tracked
+spending and no projected coverage hides the spent row.
+
+When a parent has nonzero spending or refunds of its own, its Spent row opens
+a breakdown. Each direct child contributes its signed subtree total once.
+Subtracting those contributions from the catalog total gives “This pipe”,
+including [inherited spending](deletion.md#d002-pipe-deletion-and-transaction-history).
+The breakdown uses current tracked amounts even when they cancel to zero.
+Monthly transaction totals and possible coverage are excluded.
+
+Boilers show growth in place of a capacity statistic. Other pipes hide the
+statistic at zero capacity. Positive capacity shows `capacity - spent` using
+tracked spending. The popover compares the two on one signed scale, splitting spent
+into the pending external adjustment and `spent - pendingFedAdjustment`.
+It also shows the funding balance before settlement as
 `fed - spent + (pendingFedAdjustment ?? 0)`, using shortfall wording when negative.
-This is the current settlement baseline before any contingency coverage or
-scheduled redistribution, not current-cycle liquidity. Pipes without a cap update
-still use current capacity as their expected fallback. Boilers omit this statistic under the
-[boiler exception](accounting.md#d015-boiler-feed-pipes).
+This figure precedes coverage, [transfers to the parent](accounting.md#d008-rule-execution-and-cap-update)
+and automatic redistribution.
 
-Average daily spending uses net logical spending from the shared live monthly
-report, not the settlement-tracked `spent` balance. It includes the selected pipe,
-current descendants, and preserved deleted descendants identified by retained
-ancestry. UTC month boundaries, day-of-month, and month length agree with that
-report; today counts as a full elapsed day. The card remains loading until the
-monthly totals and deletion scope are complete, rather than displaying partial
-totals as zero. Refunds can make the average negative. The month-end projection
-adds remaining days at the unrounded daily average and rounds the final result
-to integer cents. It compares against the same `expected` as the bars: at or
-below is primary-dark; strictly above is error-dark with an above-goal warning.
-The detail quantifies the projected overage in error or the unused expected
-amount in primary, including zero leftover when exactly on target.
-This is a spending-pace comparison, not available funding.
+Negative capacity sets an informational [borrowing limit](accounting.md#funding-mode)
+of `-capacity`. Outstanding debt is `max(0, spent - fed)` using the selected
+subtree's current balances. Pending adjustments apply only at settlement.
+Show the limit minus debt as unused credit, or the amount over the limit when
+debt exceeds it. A positive balance leaves the entire limit unused.
 
-Accumulated spendable value through today is
-`expected / daysInMonth * currentDay - monthlySpent`, using the same complete
-live monthly total and inclusive UTC calendar as average daily spending, not the
-settlement-tracked balance. It remains loading until that total is ready. Details
-show the monthly target, daily allowance, allowance accrued through today, net
-monthly spending, and remaining accumulated allowance. Calculations are rounded
-only at the integer-cent formatting boundary. If negative and daily expected is
-positive, detail states how many whole days the precise value needs to become
-strictly positive, assuming no further spending. If that exceeds days remaining in the month, or daily expected cannot
-increase it, detail advises against further spending from that pipe this month.
-The separate L2S and external settlement presentation is defined by
-[D012](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending).
+Monthly net funding is the amount received minus the amount released across
+the selected subtree's boundary. The live UTC month includes the selected pipe,
+its descendants and deleted descendants with retained ancestry. Exclude both
+sides of a movement within this scope from received and released totals.
+Pipe details show the signed net and keep received and released amounts
+separate in the breakdown, even when a reversal brings the net to zero.
+
+Use the [signed funding entries](events.md#entry-types-and-financial-meaning)
+from the complete live report. Feeds and transfers use their chosen dates.
+Allocations use execution time, so a backdated feed can fund a child in a
+later month. Allocations before tracking began may be missing in the first
+month. Do not infer them from current balances. Frozen monthly summaries do
+not store per-pipe funding.
+
+### Pipe accounting periods
+
+Parents and leaves with manual, instant or spending-limit settlement use the
+UTC calendar month, starting on the creation day if created this month.
+Timed and self-destruct leaves use the [tracked balance period](accounting.md#d008-rule-execution-and-cap-update)
+through the day before the next settlement or deletion. Editing a deadline
+can restart the countdown icon while preserving the accounting period.
+Monthly net funding and saved reports always follow calendar months.
+
+Count today in both elapsed and remaining days. From midnight UTC on the
+deadline date, remaining days are zero and elapsed days stop at the period
+length, even when execution is delayed. A missing start or a period with no
+countable days leaves elapsed progress unavailable. A known deadline still
+determines remaining days.
+
+The current balance is always `fed - spent`. Pending
+[external adjustments](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending)
+affect settlement and stay out of current spending power. Timed and
+self-destruct leaves use `fed` as the period budget and `spent` as period spending.
+
+Calendar periods use the subtree's net logical spending for the month,
+including retained deleted descendants. Derive the budget by adding the
+month's locally paid net spending to the [settlement balance](accounting.md#d008-rule-execution-and-cap-update)
+before coverage or redistribution. Locally paid net spending equals total
+net spending minus the signed portion paid or refunded through another tree.
+This keeps external payments in spending progress without changing the budget
+when their pending adjustments clear. Funding changes still change the budget.
+While the live report loads, calendar periods still show daily guidance
+from the current balance. Accumulated progress and pace wait for the full
+report and deletion scope. Timed and self-destruct leaves can show both
+independently of the report.
+
+Daily allowance divides the signed current balance by the remaining days.
+A positive result indicates spending money per day and a negative result
+indicates repayment per day. Parents spread the entire subtree balance over
+their own remaining days. Once the period is due, daily guidance stops.
+
+The daily target divides the signed period budget by the full period length.
+Accumulated allowance is `budget * elapsedDays / totalDays - periodSpending`.
+Changes to funding revise the target for the entire period. Keep fractional
+cents through the calculation and round only for display. A known start and
+end allow the full accumulated result to remain available while settlement
+is overdue.
+
+For a positive budget, a negative accumulated allowance recovers on the
+first day the accrued target strictly exceeds spending, assuming no further
+activity. If spending already reaches the full budget, the shortfall cannot
+recover during this period. Zero and negative budgets accrue no positive
+allowance, so time alone cannot close a shortfall. A zero budget shows
+refunds minus expenses. With a negative budget, positive progress means
+ahead of the repayment target and negative means behind. Progress compares
+net spending with a funding-derived target. It does not measure actual
+repayments.
+
+Average daily net spending divides period spending by elapsed days. Project
+that unrounded rate across the full period, counting today once. Round the
+final projection to whole cents, with half cents rounded away from zero.
+An estimate outside the safe integer range leaves the average available.
+Once the deadline arrives, the projection equals actual period spending.
 
 ## D016: Monthly Spending Statistics
 
 Status: Implemented
 
-At 05:00 UTC on each month's first day, a bounded scheduled job captures one
-frozen summary per user for the previous UTC calendar month, with inclusive
-start and exclusive end. Users without qualifying activity receive zero-valued
-rows so retries cannot change an originally empty snapshot.
+At 05:00 UTC on each month's first day, the daily accounting workflow captures
+a frozen summary for each account that exists at that cutoff. The report covers
+the previous UTC calendar month, with inclusive start and exclusive end.
+Users without qualifying activity receive zero-valued rows so retries cannot
+change an originally empty snapshot.
+
+Each account's report must be saved before its scheduled settlements or
+self-destructs run. Finishing the user scan alone does not establish completion.
+A saved report allows that account to proceed independently. Later daily runs
+retry a missing report for the previous month before processing due rules.
+Standalone report captures do not trigger rules.
+
 Statistics starts with a live, unsaved report for the current UTC month, followed
 by captured months. The Pipes root bar view also displays this live card by
 default; an account-scoped, device-local Settings checkbox can hide it from Pipes
@@ -134,13 +198,17 @@ exceeds its ceiling, report no offenders. Deleted leaves cannot rank at capture;
 the capture freezes offender names, amounts, and ranks. Historical snapshots
 without offender data retain an unavailable ranking rather than being rebuilt.
 
-Each new summary freezes two account-wide root values at capture time. Volume
-is the sum of `fed - spent` across root feeds and boilers. Produced is the sum of
-`(contributedFed ?? fed) - spent` across those roots. Descendants are excluded to
-avoid double-counting allocated liquidity. These fields remain optional on
-persisted rows because historical snapshots cannot accurately be reconstructed
-and are not backfilled. Total income is optional for the same reason on rows
-captured before its addition.
+Live and captured reports count each root once using its
+[subtree totals](accounting.md#pipe-balances-and-subtree-totals). Volume sums
+`fed - spent + (pendingFedAdjustment ?? 0)`. Produced uses the same calculation
+with `contributedFed ?? fed` as the funding amount, preserving each boiler's
+own contributed principal. The signed adjustment prevents counting an external
+payment or refund twice because it already changed the paying or receiving
+tree's funding.
+
+Snapshots freeze both values at capture time. Volume, Produced and total income
+remain optional on older rows because missing historical values cannot be
+reconstructed reliably.
 
 The first successful capture is immutable. Subsequent transaction creation,
 editing, movement, or deletion does not restate a captured month. User and event

@@ -52,9 +52,9 @@ it("shares one occurrence/priority equally across all claims, even when the trig
   await t.mutation(internal.pipes.runDueCronRules, { now, pendingPipeIds: [sources[2]] });
   const amounts: number[] = [];
   for (const pipeId of [...sources].sort()) {
-    const [event] = await auth.query(api.events.latest, { pipeId });
+    const event = (await auth.query(api.events.latest, { pipeId })).find(entry => entry.type === "settlement");
     expect(event).toMatchObject({ type: "settlement", cause: "cron", before: { spent: 5000 } });
-    if (event.type !== "settlement") throw new Error("Expected settlement");
+    if (!event) throw new Error("Expected settlement");
     amounts.push(event.coverage?.amountCents ?? 0);
   }
   expect(amounts).toEqual([267, 267, 266]);
@@ -76,14 +76,31 @@ it.each([
     .reduce((sum, pipe) => sum + pipe.fed + (pipe.pendingFedAdjustment ?? 0) - pipe.spent, 0));
   await t.mutation(internal.pipes.runDueCronRules, { now, pendingPipeIds: [...sources].reverse() });
   const amounts = await Promise.all(sources.map(async pipeId => {
-    const [event] = await auth.query(api.events.latest, { pipeId });
-    if (event.type !== "settlement") throw new Error("Expected settlement");
+    const event = (await auth.query(api.events.latest, { pipeId })).find(entry => entry.type === "settlement");
+    if (!event) throw new Error("Expected settlement");
     return event.coverage?.amountCents ?? 0;
   }));
   expect(amounts).toEqual(row.expected);
   expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 200 + row.expected.reduce((a, b) => a + b, 0) });
   expect(await t.run(async ctx => (await ctx.db.query("pipes").collect())
     .reduce((sum, pipe) => sum + pipe.fed + (pipe.pendingFedAdjustment ?? 0) - pipe.spent, 0))).toBe(before);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
+it("shares only the unfunded amounts after payments elsewhere and existing debt", async () => {
+  const { t, auth, sources, donor } = await setup([0, 0, 0], 500);
+  await t.run(async ctx => {
+    await ctx.db.patch("pipes", sources[0], { fed: 3000, pendingFedAdjustment: 900 });
+    await ctx.db.patch("pipes", sources[1], { fed: -600, spent: 0 });
+    await ctx.db.patch("pipes", sources[2], { fed: 0, pendingFedAdjustment: 4000 });
+  });
+  await t.mutation(internal.pipes.runDueCronRules, { now });
+  for (const [index, amount] of [100, 400, 0].entries()) {
+    const event = (await auth.query(api.events.latest, { pipeId: sources[index] })).find(entry => entry.type === "settlement");
+    if (!event) throw new Error("Expected settlement");
+    expect(event.coverage?.amountCents ?? 0).toBe(amount);
+  }
+  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 700 });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
 
@@ -96,8 +113,8 @@ it("does not pool different priorities or occurrences, spending earlier groups' 
   });
   await t.mutation(internal.pipes.runDueCronRules, { now });
   for (const [index, amount] of [1000, 600, 0].entries()) {
-    const [event] = await auth.query(api.events.latest, { pipeId: sources[index] });
-    if (event.type !== "settlement") throw new Error("Expected settlement");
+    const event = (await auth.query(api.events.latest, { pipeId: sources[index] })).find(entry => entry.type === "settlement");
+    if (!event) throw new Error("Expected settlement");
     expect(event.coverage?.amountCents ?? 0).toBe(amount);
   }
   await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -105,10 +122,10 @@ it("does not pool different priorities or occurrences, spending earlier groups' 
 
 it("covers historical debt on an overdue run once while preserving accumulated capacity updates", async () => {
   const { t, auth, donor, sources } = await setup([0], 3000);
-  await t.run(ctx => ctx.db.patch("pipes", sources[0], { capacity: -3000, spent: 0, fed: 0, cronNextDate: Date.UTC(2026, 7, 1, 5), capUpdateValue: 1000 }));
+  await t.run(ctx => ctx.db.patch("pipes", sources[0], { capacity: -3000, spent: 0, fed: -3000, cronNextDate: Date.UTC(2026, 7, 1, 5), capUpdateValue: 1000 }));
   await t.mutation(internal.pipes.runDueCronRules, { now });
-  const [event] = await auth.query(api.events.latest, { pipeId: sources[0] });
-  expect(event).toMatchObject({ coverage: { amountCents: 3000 }, before: { capacity: -3000, spent: 0 }, after: { capacity: 3000, spent: 0, fed: 3000 } });
+  const event = (await auth.query(api.events.latest, { pipeId: sources[0] })).find(entry => entry.type === "settlement");
+  expect(event).toMatchObject({ coverage: { amountCents: 3000 }, before: { capacity: -3000, spent: 0, fed: -3000 }, after: { capacity: 3000, spent: 0, fed: 0 } });
   expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 3200 });
   const history = await auth.query(api.events.latest, {});
   await t.mutation(internal.pipes.runDueCronRules, { now });
@@ -123,7 +140,7 @@ it("applies same-group donor spending before executing a donor's own scheduled r
   const donorEvents = await auth.query(api.events.latest, { pipeId: donor });
   expect(donorEvents.find(event => event.type === "settlement")).toMatchObject({ before: { fed: 1200, spent: 1200 }, after: { fed: 0, spent: 0 } });
   expect(donorEvents.filter(event => event.type === "settlement_coverage")).toHaveLength(2);
-  for (const pipeId of sources) expect((await auth.query(api.events.latest, { pipeId }))[0]).toMatchObject({ coverage: { amountCents: 500 } });
+  for (const pipeId of sources) expect((await auth.query(api.events.latest, { pipeId })).find(entry => entry.type === "settlement")).toMatchObject({ coverage: { amountCents: 500 } });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
 
@@ -173,23 +190,32 @@ it("keeps equal sharing intact across a real 500-candidate query-page boundary",
   expect(amounts).toEqual([267, 267, 266]);
 });
 
-it("uses liquidity released by a donor's earlier settlement, without pooling the different occurrences", async () => {
+it.each([
+  { capUpdateValue: 0, retained: 400, coverage: 200 },
+  { capUpdateValue: undefined, retained: 600, coverage: 300 },
+  { capUpdateValue: -400, retained: 0, coverage: 0 },
+])("only uses the $retained cents retained by an earlier donor settlement for later coverage", async row => {
   const { t, auth, donor, sources } = await setup([1000, 1000], 600);
   await t.run(ctx => ctx.db.patch("pipes", donor, {
     rule: "cron",
     cronNextDate: occurrence - 86400000,
     cronInterval: { interval: 1, unit: "months" },
-    pendingFedAdjustment: 1000
+    pendingFedAdjustment: 1000,
+    capUpdateValue: row.capUpdateValue,
   }));
   await t.mutation(internal.pipes.runDueCronRules, { now });
   const donorEvents = await auth.query(api.events.latest, { pipeId: donor });
   expect(donorEvents.find(event => event.type === "settlement")).toMatchObject({
     before: { fed: 800, spent: 200, pendingFedAdjustment: 1000 },
-    after: { fed: 1600, spent: 0, pendingFedAdjustment: 0 }
+    after: { fed: row.retained, spent: 0, pendingFedAdjustment: 0 },
+    parentTransfer: { amountCents: 1600 - row.retained },
   });
-  for (const pipeId of sources) expect((await auth.query(api.events.latest, { pipeId }))[0]).toMatchObject({
-    coverage: { amountCents: 800, before: { fed: 1600 }, after: { fed: 1600 } },
-  });
+  for (const pipeId of sources) {
+    const event = (await auth.query(api.events.latest, { pipeId })).find(entry => entry.type === "settlement");
+    if (!event) throw new Error("Expected settlement");
+    expect(event.coverage?.amountCents ?? 0).toBe(row.coverage);
+    if (row.coverage) expect(event.coverage).toMatchObject({ before: { fed: row.retained }, after: { fed: row.retained } });
+  }
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
 
@@ -221,7 +247,7 @@ it("executes another root's coverage while a tree in the same account is frozen"
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
 
-it("defers a fifth maximum-size account, then completes without duplicate coverage", async () => {
+it("defers additional maximum-size accounts, then completes without duplicate coverage", async () => {
   const { t, userId, root, sources } = await setup([1000], 1000);
   const accounts = await t.run(async ctx => {
     for (let i = 0; i < 497; i++) await ctx.db.insert("pipes", { userId, parentId: root, name: "Unused", icon: "pipe", priority: 0, capacity: 0, fed: 0, spent: 0 });
@@ -229,7 +255,7 @@ it("defers a fifth maximum-size account, then completes without duplicate covera
     for (let account = 1; account < 5; account++) {
       const owner = await ctx.db.insert("users", { username: `owner-${account}`, email: `${account}@example.com`, password: "hash" });
       const parentId = await ctx.db.insert("pipes", { userId: owner, name: "Root", icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0 });
-      const donorId = await ctx.db.insert("pipes", { userId: owner, parentId, name: "Donor", icon: "shield", priority: 1, capacity: 1000, fed: 1000, spent: 0 });
+      const donorId = await ctx.db.insert("pipes", { userId: owner, parentId, name: "Donor", icon: "shield", priority: 1, capacity: 1000, fed: 1200, spent: 200 });
       const sourceId = await ctx.db.insert("pipes", {
         userId: owner,
         parentId,
@@ -251,12 +277,31 @@ it("defers a fifth maximum-size account, then completes without duplicate covera
   });
   await t.mutation(internal.pipes.runDueCronRules, { now });
   for (const [index, account] of accounts.entries()) {
-    expect(await t.withIdentity({ subject: account.userId }).query(api.events.latest, { pipeId: account.source })).toHaveLength(index < 4 ? 1 : 0);
+    const history = await t.withIdentity({ subject: account.userId }).query(api.events.latest, { pipeId: account.source });
+    expect(history.filter(entry => entry.type === "settlement")).toHaveLength(index < 2 ? 1 : 0);
   }
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   for (const account of accounts) {
     const history = await t.withIdentity({ subject: account.userId }).query(api.events.latest, { pipeId: account.source });
-    expect(history).toHaveLength(1);
-    expect(history[0]).toMatchObject({ coverage: { amountCents: 1000 } });
+    expect(history.filter(entry => entry.type === "settlement")).toMatchObject([{ coverage: { amountCents: 1000 } }]);
+    expect(history.filter(entry => entry.type === "automatic_allocation")).toMatchObject([{ amountCents: 200 }]);
   }
+});
+
+it("shares one donor equally across same-priority claims at different depths", async () => {
+  const { t, auth, userId, root, sources } = await setup([1000, 1000], 800);
+  await t.run(async ctx => {
+    const parentId = await ctx.db.insert("pipes", {
+      userId, parentId: root, name: "Group", icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0,
+      rule: "cron", cronNextDate: occurrence, cronInterval: { interval: 1, unit: "months" },
+    });
+    await ctx.db.patch("pipes", sources[1], { parentId });
+  });
+  await t.mutation(internal.pipes.runDueCronRules, { now });
+  for (const pipeId of sources) {
+    expect(await auth.query(api.events.latest, { pipeId })).toMatchObject([
+      { type: "settlement", coverage: { amountCents: 400 } },
+    ]);
+  }
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
 });

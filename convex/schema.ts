@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { pipeRuleValidator } from "./lib/pipes/ruleConfig";
+import { fundingModeValidator } from "./lib/pipes/fundingMode";
 import { historyEventValidator } from "./lib/events/validators";
 import { correctionSnapshot } from "./lib/events/corrections";
 
@@ -89,7 +90,14 @@ export default defineSchema({
     parentPipeId: v.optional(v.id("pipes")),
     deleteTransactions: v.boolean(),
     memberPipeIds: v.array(v.id("pipes")),
-    initialBalance: v.number(),
+    // Set atomically with the one-time restoration of a legacy net credit.
+    selfDestructCorrected: v.optional(v.literal(true)),
+    // Older jobs froze only the net balance.
+    initialBalance: v.union(v.number(), v.object({
+      fed: v.number(),
+      spent: v.number(),
+      pendingFedAdjustment: v.number(),
+    })),
     historySource: v.optional(v.literal("events")),
     phase: v.union(
       v.literal("processingTransactions"),
@@ -109,6 +117,9 @@ export default defineSchema({
     icon: v.string(),
     description: v.optional(v.string()),
     priority: v.number(),
+    fundingMode: v.optional(fundingModeValidator),
+    // Omitted on roots and on legacy inner pipes until their next settlement.
+    balancePeriodStart: v.optional(v.number()),
     capacity: v.number(),
     fed: v.number(),
     spent: v.number(),

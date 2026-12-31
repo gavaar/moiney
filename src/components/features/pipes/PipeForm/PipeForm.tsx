@@ -3,6 +3,8 @@ import { Text, View } from "react-native";
 import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { pipeFundingMode } from "@domain/pipes";
+import { childAdditionImpact } from "@domain/pipes/contingencyEligibility";
 import { Button } from "@ui/Button";
 import { Form, FormActionRow, type FormPage } from "@ui/Form";
 import type { OnDismissStateChange } from "@ui/Form/use-form-dismissal";
@@ -16,35 +18,38 @@ import { buildPipeForm, type PipeFormValues } from "./pipe-form.config";
 import { parsePipeKind, PIPE_KINDS } from "@features/pipes/rules/config";
 import { changePipeSession, createPipeSession, readPipeSession, resetPipeSession } from "./pipe-session";
 import { preparePipeSubmission } from "./pipe-form-policy";
+import { automaticFundingWarning } from "./funding-preview";
 
 export type PipeFormProps = ({ mode: "create"; parentId?: Id<"pipes">; typePickerInitiallyExpanded?: boolean } | { mode: "edit"; pipe: PipeModel; initialStep?: number }) & {
   onClose: () => void;
   onDismissStateChange?: OnDismissStateChange;
 };
 
-function buildWarnings(owner: PipeModel | undefined, all: PipeModel[]) {
-  const warnings: string[] = [];
-  if (!owner) return warnings;
+function buildWarnings(owner: PipeModel | undefined, all: readonly PipeModel[], automaticFunding: boolean) {
+  if (!owner) return [];
+  const { firstChild, lostDonorId, releasedSources } = childAdditionImpact(all, owner);
+  if (!firstChild) return [];
 
-  const ownerContingencyPipe = all.find(item => item.id === owner.contingencyPipeId);
-  const ownerContingentPipes = all.filter(item => item.contingencyPipeId === owner.id);
-  const ownerNoCurrentChildren = all.find(item => item.parentId === owner.id) === undefined;
+  const ownerFunding = pipeFundingMode(owner) === "automatic"
+    ? `Excess funds from '${owner.name}' can return to its owner.`
+    : `Existing funds stay in '${owner.name}'.`;
+  const funding = automaticFunding
+    ? "Funds can move between pipes based on capacity and priority."
+    : `With manual funding, the new pipe starts with no funds. ${ownerFunding}`;
+  const warnings = [
+    `'${owner.name}' becomes a parent. You can no longer record expenses, send transfers or settle it manually.`,
+    `Its own capacity resets to zero. Total capacity comes from its children. ${funding}`,
+    `Spending, refunds and pending adjustments stay on '${owner.name}' until monthly settlement. It runs on the first of each month at 05:00 UTC and replaces any current rule or scheduled deletion.`,
+  ];
 
-  if (ownerNoCurrentChildren) {
-    warnings.push(`This pipe will become an intermediate pipe.
-It will group and allocate money to it's children, but won't run any rules itself.`);
-    warnings.push(`Adding a child turns '${owner.name}' into an intermediate pipe.
-It will lose its ability to record expenses, send transfers, or run its own settlement rule.`);
-    warnings.push(`After submit '${owner.name}' will be settled and leftover values will cascade to the new child, returning leftovers to parent`);
+  const donor = all.find(pipe => pipe.id === lostDonorId);
+  if (donor) {
+    warnings.push(`'${donor.name}' will stop protecting '${owner.name}'. To protect the child, choose a contingency for it.`);
+  }
 
-    if (ownerContingencyPipe) {
-      warnings.push(`The owner will lose it's protection from '${ownerContingencyPipe.name}'. If you require this from the child, add a contingency to it.`);
-    }
-
-    if (ownerContingentPipes.length > 0) {
-      warnings.push(`'${owner.name}' won't protect ${ownerContingentPipes.map(pipe => `'${pipe.name}'`).join(", ")} anymore.
-Check the mentioned pipe${ownerContingentPipes.length === 1 ? "" : "s"} to add a new protection`);
-    }
+  if (releasedSources.length > 0) {
+    const names = releasedSources.map(pipe => `'${pipe.name}'`).join(", ");
+    warnings.push(`'${owner.name}' won't protect ${names} anymore. You can choose a new contingency in each pipe's settings.`);
   }
 
   return warnings;
@@ -72,7 +77,7 @@ export function PipeForm(props: PipeFormProps) {
   const historyCache = useOptionalEventHistoryCache();
   const alert = useAlert();
   const owner = pipes.find(item => item.id === draft.ownerId);
-  const warnings = policy.mode === "create-inner" ? buildWarnings(owner, all) : [];
+  const warnings = policy.mode === "create-inner" ? buildWarnings(owner, all, draft.automaticFunding) : [];
   const warningKey = JSON.stringify([draft.ownerId, warnings]);
   const [acknowledgement, setAcknowledgement] = useState({ key: warningKey, checked: false });
   // Acknowledgement belongs to these consequences, not to a previously visited owner.
@@ -81,6 +86,10 @@ export function PipeForm(props: PipeFormProps) {
   const needsAcknowledgement = warnings.length > 0 && !warningsAcknowledged;
   const { root, canRun } = policy;
   const submission = preparePipeSubmission(draft, context, validationTime);
+  const formError = submission.status === "invalid" && submission.showInline ? submission.error : submitError;
+  const fundingWarning = submission.status === "ready"
+    ? automaticFundingWarning(submission.command, all, submission.capacityChange)
+    : undefined;
   const valid = submission.status !== "invalid";
 
   useEffect(() => { onDismissStateChange?.(hasUnsavedChanges, busy); }, [hasUnsavedChanges, busy, onDismissStateChange]);
@@ -119,6 +128,7 @@ export function PipeForm(props: PipeFormProps) {
         case "addFeed": await addFeed(command.args); break;
         case "addPipe": await addPipe(command.args); break;
       }
+      if (command.type !== "addFeed") void historyCache?.invalidateHistory().catch(() => undefined);
       onClose();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -148,6 +158,7 @@ export function PipeForm(props: PipeFormProps) {
       loading: isLoading,
       draft,
       now: validationTime,
+      capacityChange: submission.status === "ready" ? submission.capacityChange : 0,
       policy,
       typePickerInitiallyExpanded: props.mode === "create" && props.typePickerInitiallyExpanded === true,
     }),
@@ -168,6 +179,7 @@ export function PipeForm(props: PipeFormProps) {
         icon: headerPipe ? safeIconName(headerPipe.icon) : "pipe",
       }}
       actions={<View className="gap-1">
+        {fundingWarning ? <Text accessibilityRole="alert" className="text-sm text-warning">{fundingWarning}</Text> : null}
         <FormActionRow onClear={reset} clearDisabled={busy} clearLabel={editing ? "Reset changes" : "Clear form"}
           clearIcon={editing ? "restore" : "eraser"}>
           <View className="flex-row flex-wrap justify-end gap-2 flex-1">
@@ -179,7 +191,7 @@ export function PipeForm(props: PipeFormProps) {
         {canRun && hasUnsavedChanges ? <Text className="text-sm text-muted">
           {submission.status === "ready" ? "Save changes before running." : "Save the edited type, or reset changes before running."}
         </Text> : null}
-        {submitError ? <Text accessibilityRole="alert" className="text-sm text-error">{submitError}</Text> : null}
+        {formError ? <Text accessibilityRole="alert" className="text-sm text-error">{formError}</Text> : null}
         {contingencyNotice ? <Text className="text-sm text-warning">{contingencyNotice}</Text> : null}
       </View>}
     />

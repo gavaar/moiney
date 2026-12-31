@@ -1,7 +1,7 @@
 export const MONEY_SCALE = 100;
 export const MAX_AMOUNT = 100_000_000_000;
 
-function assertSafeAmount(value: number): number {
+export function assertSafeAmount(value: number): number {
   if (!Number.isSafeInteger(value)) {
     throw new Error("Money must be a safe integer amount");
   }

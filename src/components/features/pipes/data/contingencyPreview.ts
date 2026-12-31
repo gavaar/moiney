@@ -40,8 +40,8 @@ export function prepareContingencyPreview(pipes: readonly PipeModel[]) {
     const sources = pipes.filter(source => source.contingencyPipeId === donorId && eligible(source.id).includes(donorId));
     if (sources.length === 0) return undefined;
     // Model all eligible sources settling now against one shared pool, not separate promises.
-    const allocations = allocateContingencyCoverage(sources.map(source => ({
-      sourceId: source.id, capacity: source.capacity, spent: source.spent, rule: source.rule,
+    const allocations = allocateContingencyCoverage(sources.map(({ id, fed, spent, pendingFedAdjustment, rule }) => ({
+      sourceId: id, fed, spent, pendingFedAdjustment, rule,
     })), donor);
     const coverageById = new Map(allocations.map(allocation => [allocation.sourceId, allocation.coverageCents]));
     return {

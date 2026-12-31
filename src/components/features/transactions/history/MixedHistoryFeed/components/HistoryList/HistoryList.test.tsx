@@ -66,6 +66,76 @@ describe("loaded event History interaction", () => {
     props.loadMore.mockReset(); props.refresh.mockReset();
   });
 
+  it("shows a read-only allocation in the requested direction from just the destination snapshot", () => {
+    const incoming: HistoryEntry = {
+      id: id("incoming"),
+      operationId: id("outgoing"),
+      type: "allocation",
+      occurredAt: june,
+      createdAt: june,
+      pipeId: trip.pipeId,
+      name: "Madrid",
+      icon: "airplane",
+      amountCents: 2500,
+      description: "Summer",
+      targetPipeId: payer.pipeId,
+      targetName: "Main",
+      targetIcon: "wallet",
+    };
+    render(<HistoryList {...props} entries={[incoming]} filters={{ pipeIds: [trip.pipeId] }} />);
+    expect(screen.getByRole("button", { name: "Event type: Manual allocation" })).toBeTruthy();
+    expect(screen.getByLabelText("Allocated 25.00 from Main to Madrid, Jun 15, 2026, Summer")).toBeTruthy();
+    expect(screen.getByText("Summer")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Repeat|Edit|Delete/i })).toBeNull();
+    expect(mocks.query).not.toHaveBeenCalled();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("expands a mirror-only run and keeps it open as more movements load in execution order", () => {
+    const incoming: HistoryEntry = {
+      id: id("incoming"),
+      operationId: id("outgoing"),
+      type: "automatic_allocation",
+      sequence: 0,
+      occurredAt: june,
+      createdAt: june,
+      pipeId: trip.pipeId,
+      name: "Madrid",
+      icon: "airplane",
+      amountCents: 2500,
+      targetPipeId: payer.pipeId,
+      targetName: "Main",
+      targetIcon: "wallet",
+    };
+    const later = {
+      ...incoming,
+      id: id("second"),
+      operationId: id("second"),
+      sequence: 1,
+      reconciliationId: incoming.operationId,
+      amountCents: -1500,
+      targetName: "Flights",
+      targetPipeId: pipe("flights"),
+    };
+    const filters = { pipeIds: [trip.pipeId] };
+    const view = render(<HistoryList {...props} entries={[later]} filters={filters} />);
+    expect(screen.getByRole("button", { name: "Event type: Automatic allocation" })).toBeTruthy();
+    expect(screen.queryByLabelText(/^Allocated /)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Automatic allocation, 1 movement,/, expanded: false }));
+    expect(screen.getByLabelText("Allocated 15.00 from Madrid to Flights, Jun 15, 2026")).toBeTruthy();
+
+    view.rerender(<HistoryList {...props} entries={[later, incoming]} filters={filters} />);
+    const group = screen.getByRole("button", { name: /Automatic allocation, 2 movements,/, expanded: true });
+    expect(screen.getAllByLabelText(/^Allocated /).map(row => row.getAttribute("aria-label"))).toEqual([
+      "Allocated 25.00 from Main to Madrid, Jun 15, 2026",
+      "Allocated 15.00 from Madrid to Flights, Jun 15, 2026",
+    ]);
+    expect(screen.queryByRole("button", { name: /Repeat|Edit|Delete/i })).toBeNull();
+    fireEvent.click(group);
+    expect(screen.queryByLabelText(/^Allocated /)).toBeNull();
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+
   it("opens read-only settlement details in the selected pipe without financial reads or navigation", async () => {
     render(<HistoryList {...props} entries={[settlement]} filters={{ pipeIds: [trip.pipeId] }} />);
     expect(screen.getByTestId("gesture-tap-hold")).toBeTruthy();

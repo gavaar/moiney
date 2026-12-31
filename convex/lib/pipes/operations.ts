@@ -2,13 +2,20 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import { assertAmountLimit } from "../../../domain/money";
-import type { RuleConfiguration } from "../../../domain/pipes/rules";
+import {
+  pipeFundingMode, planFundingAllocation, planFundingDistribution,
+  type FundingAllocation, type FundingMode, type FundingMovement,
+} from "../../../domain/pipes";
+import { childAdditionImpact } from "../../../domain/pipes/contingencyEligibility";
+import { monthlyParentRule, type RuleConfiguration } from "../../../domain/pipes/rules";
 import { rulePatch } from "./ruleConfig";
 import { MAX_PIPES_PER_USER } from "../constants";
 import { ensureLivePipeCreationHistory } from "../pipeHistory";
 import { assertPipeNotDeleting } from "./delete";
 import { executePipeRule, reconcileAffectedPipeRoots } from "./pipes";
 import { assertContingencyTarget } from "./contingency";
+import { recordAllocationHistory, recordReconciliation } from "../events/allocation";
+import { loadAccountPipes } from "./snapshot";
 
 async function checkPipeLimit(
   ctx: MutationCtx,
@@ -22,6 +29,50 @@ async function checkPipeLimit(
     throw new ConvexError({ code: "PIPE_LIMIT_REACHED" });
   }
   return pipes;
+}
+
+async function applyFundingPlan(
+  ctx: MutationCtx,
+  pipes: Doc<"pipes">[],
+  plan: { movements: FundingMovement<Id<"pipes">>[]; changes: { _id: Id<"pipes">; fed: number }[] },
+  now: number,
+): Promise<null> {
+  await recordReconciliation(ctx, pipes, plan.movements, now);
+  await Promise.all(plan.changes.map(({ _id, fed }) => ctx.db.patch("pipes", _id, { fed })));
+  return null;
+}
+
+export async function distributeFundingOperation(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  { pipeId, movements }: { pipeId: Id<"pipes">; movements: FundingMovement<Id<"pipes">>[] },
+  now: number,
+) {
+  const pipes = await loadAccountPipes(ctx, userId);
+  const plan = planFundingDistribution(pipes, pipeId);
+  if ("error" in plan) throw new ConvexError({ code: plan.error });
+
+  // Compare the entire preview, including intermediate hops, before committing the server's plan.
+  if (movements.length !== plan.movements.length || plan.movements.some((move, index) => {
+    const expected = movements[index];
+    return move.from !== expected.from || move.to !== expected.to || move.amountCents !== expected.amountCents;
+  })) throw new ConvexError({ code: "DISTRIBUTION_CHANGED" });
+  return applyFundingPlan(ctx, pipes, plan, now);
+}
+
+export async function allocateFundingOperation(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  command: FundingAllocation<Id<"pipes">> & { description?: string },
+  now: number,
+): Promise<null> {
+  const pipes = await loadAccountPipes(ctx, userId);
+  const plan = planFundingAllocation(pipes, command);
+  if ("error" in plan) throw new ConvexError({ code: plan.error });
+  const source = pipes.find(pipe => pipe._id === command.from)!;
+  const destination = pipes.find(pipe => pipe._id === command.to)!;
+  await recordAllocationHistory(ctx, source, destination, command.amountCents, now, command.description);
+  return applyFundingPlan(ctx, pipes, plan, now);
 }
 
 export type AddFeedCommand = {
@@ -71,6 +122,7 @@ export type AddPipeCommand = {
   icon: string;
   description?: string;
   priority: number;
+  fundingMode?: FundingMode;
   capacity: number;
   parentId: Id<"pipes">;
   ruleConfig?: RuleConfiguration;
@@ -90,9 +142,11 @@ export async function addPipeOperation(
   assertPipeNotDeleting(parent);
 
   const allPipes = await checkPipeLimit(ctx, userId);
+  const { firstChild, releasedSources } = childAdditionImpact(allPipes, {
+    id: parent._id,
+    contingencyPipeId: parent.contingencyPipeId,
+  });
 
-  const settledFed =
-    parent.fed + (parent.pendingFedAdjustment ?? 0) - parent.spent;
   const capacity = assertAmountLimit(command.capacity);
   const initialRule = rulePatch({ capacity }, command.ruleConfig ?? {}, now);
   const childId = await ctx.db.insert("pipes", {
@@ -102,6 +156,8 @@ export async function addPipeOperation(
     icon: command.icon,
     description: command.description,
     priority: command.priority,
+    fundingMode: command.fundingMode ?? "manual",
+    balancePeriodStart: now,
     capacity,
     fed: 0,
     spent: 0,
@@ -109,67 +165,41 @@ export async function addPipeOperation(
     ...initialRule,
   });
 
-  await ctx.db.patch("pipes", parent._id, {
-    capacity: 0,
-    fed: settledFed,
-    spent: 0,
-    pendingFedAdjustment: 0,
-    rule: undefined,
-    capUpdateValue: undefined,
-    cronNextDate: undefined,
-    cronInterval: undefined,
-    contingencyPipeId: undefined,
-  });
-  for (const source of allPipes) {
-    if (source.contingencyPipeId === parent._id) {
-      await ctx.db.patch("pipes", source._id, { contingencyPipeId: undefined });
-    }
+  if (firstChild) {
+    await ctx.db.patch("pipes", parent._id, {
+      capacity: 0,
+      ...monthlyParentRule(now),
+      contingencyPipeId: undefined,
+    });
+  } else if (!parent.rule) {
+    await ctx.db.patch("pipes", parent._id, monthlyParentRule(now));
+  }
+  for (const source of releasedSources) {
+    await ctx.db.patch("pipes", source._id, { contingencyPipeId: undefined });
   }
   if (command.contingencyPipeId !== undefined) {
     await assertContingencyTarget(ctx, userId, childId, command.contingencyPipeId);
     await ctx.db.patch("pipes", childId, { contingencyPipeId: command.contingencyPipeId });
   }
-  await reconcileAffectedPipeRoots(ctx, [command.parentId]);
+  await reconcileAffectedPipeRoots(ctx, [command.parentId], { now });
   await ensureLivePipeCreationHistory(ctx, (await ctx.db.get("pipes", childId))!);
   return childId;
 }
 
-export type UpdatePipeRuleCommand = RuleConfiguration & {
-  pipeId: Id<"pipes">;
-};
-
-async function assertRuleTopology(ctx: MutationCtx, pipe: Doc<"pipes">, config: RuleConfiguration) {
+async function assertEditTopology(
+  ctx: MutationCtx,
+  pipe: Doc<"pipes">,
+  { capacity, ruleConfig }: Pick<UpdatePipeCommand, "capacity" | "ruleConfig">,
+) {
+  if (capacity === undefined && ruleConfig === undefined) return;
   const child = await ctx.db.query("pipes").withIndex("by_parentId", q => q.eq("parentId", pipe._id)).first();
-  if (config.rule === "self_destruct" && (!pipe.parentId || child)) {
+  if (ruleConfig?.rule === "self_destruct" && (!pipe.parentId || child)) {
     throw new ConvexError({ code: "SELF_DESTRUCT_REQUIRES_CHILD_LEAF" });
   }
-  if (child) throw new ConvexError({ code: "RULE_REQUIRES_LEAF" });
-  if (!pipe.parentId && (config.rule !== "instant_settlement" || config.capUpdateValue !== undefined)) {
+  if (child) throw new ConvexError({ code: ruleConfig ? "RULE_REQUIRES_LEAF" : "CAPACITY_REQUIRES_LEAF" });
+  if (ruleConfig && !pipe.parentId && (ruleConfig.rule !== "instant_settlement" || ruleConfig.capUpdateValue !== undefined)) {
     throw new ConvexError({ code: "ROOT_REQUIRES_INSTANT_SETTLEMENT" });
   }
-}
-
-export async function updatePipeRuleOperation(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  command: UpdatePipeRuleCommand,
-  now: number,
-): Promise<null> {
-  const pipe = await ctx.db.get("pipes", command.pipeId);
-  if (!pipe || pipe.userId !== userId) {
-    throw new ConvexError({ code: "PIPE_NOT_FOUND" });
-  }
-  assertPipeNotDeleting(pipe);
-
-  await assertRuleTopology(ctx, pipe, command);
-  const patch = rulePatch(pipe, command, now);
-  if (!patch) return null;
-  await ctx.db.patch("pipes", command.pipeId, {
-    ...patch,
-    ...(patch.rule === "instant_settlement" ? { contingencyPipeId: undefined } : {}),
-  });
-  await reconcileAffectedPipeRoots(ctx, [command.pipeId]);
-  return null;
 }
 
 export type UpdatePipeCommand = {
@@ -178,6 +208,7 @@ export type UpdatePipeCommand = {
   icon?: string;
   description?: string | null;
   priority?: number;
+  fundingMode?: FundingMode;
   capacity?: number;
   contingencyPipeId?: Id<"pipes"> | null;
   ruleConfig?: RuleConfiguration;
@@ -202,11 +233,15 @@ export async function updatePipeOperation(
     patch.description = command.description ?? undefined;
   }
   if (command.priority !== undefined) patch.priority = command.priority;
+  if (command.fundingMode !== undefined) {
+    if (!pipe.parentId) throw new ConvexError({ code: "FUNDING_MODE_REQUIRES_PARENT" });
+    if (command.fundingMode !== pipeFundingMode(pipe)) patch.fundingMode = command.fundingMode;
+  }
   if (command.capacity !== undefined) {
     patch.capacity = assertAmountLimit(command.capacity);
   }
+  await assertEditTopology(ctx, pipe, command);
   if (command.ruleConfig !== undefined) {
-    await assertRuleTopology(ctx, pipe, command.ruleConfig);
     Object.assign(patch, rulePatch({ ...pipe, ...patch }, command.ruleConfig, now));
   }
   if (patch.rule === "instant_settlement") {
@@ -221,8 +256,13 @@ export async function updatePipeOperation(
   if (command.contingencyPipeId != null) {
     await assertContingencyTarget(ctx, userId, pipe._id, command.contingencyPipeId);
   }
-  if (command.priority !== undefined || command.capacity !== undefined || command.ruleConfig !== undefined) {
-    await reconcileAffectedPipeRoots(ctx, [command.pipeId]);
+  if (
+    patch.fundingMode === "automatic" ||
+    command.priority !== undefined ||
+    command.capacity !== undefined ||
+    command.ruleConfig !== undefined
+  ) {
+    await reconcileAffectedPipeRoots(ctx, [command.pipeId], { now });
   }
   return null;
 }
@@ -243,6 +283,6 @@ export async function executePipeRuleNowOperation(
   const child = await ctx.db.query("pipes").withIndex("by_parentId", q => q.eq("parentId", pipe._id)).first();
   if (child) throw new ConvexError({ code: "RULE_REQUIRES_LEAF" });
   await executePipeRule(ctx, pipeId, { pipe, now, cause: "manual" });
-  await reconcileAffectedPipeRoots(ctx, [pipeId]);
+  await reconcileAffectedPipeRoots(ctx, [pipeId], { now });
   return null;
 }

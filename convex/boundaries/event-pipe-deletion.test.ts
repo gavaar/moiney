@@ -115,14 +115,15 @@ it("rejects an incomplete operation atomically without advancing its job cursor"
 });
 
 it.each([
-  { fed: 40, spent: 10, pending: 5, parentFed: 135 },
-  { fed: 10, spent: 40, pending: -5, parentFed: 65 },
-])("bounds event pages and credits a signed subtree balance once (parent=$parentFed)", async ({ fed, spent, pending, parentFed }) => {
+  { fed: 40, spent: 10, pending: 5 },
+  { fed: 10, spent: 40, pending: -5 },
+])("bounds event pages and inherits each amount once (spent=$spent)", async ({ fed, spent, pending }) => {
   const t = convexTest(schema, modules);
   const ids = await t.run(async ctx => {
     const userId = await ctx.db.insert("users", { username: "alice", email: "a", password: "hash" });
     const fields = { userId, name: "Wallet", icon: "wallet", priority: 0, capacity: 100, fed: 100, spent: 0 };
     const parent = await ctx.db.insert("pipes", fields);
+    await ctx.db.insert("pipes", { ...fields, parentId: parent, name: "Survivor", capacity: 0, fed: 0 });
     const child = await ctx.db.insert("pipes", { ...fields, parentId: parent, fed, spent, pendingFedAdjustment: pending });
     for (let i = 0; i < 110; i++) await insertFinancialOperation(ctx, { userId, title: "orphan", value: -1, occurredAt: i, structure: { type: "expense", from: child } });
     return { userId, parent, child };
@@ -135,9 +136,9 @@ it.each([
     expect(await t.run(ctx => ctx.db.get("pipeDeletionJobs", job.jobId))).toMatchObject({ historySource: "events", phase: "processingTransactions", cursor: expect.any(String) });
     expect(await t.run(ctx => ctx.db.get("pipes", ids.parent))).toMatchObject({ fed: 100 });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(await t.run(ctx => ctx.db.get("pipes", ids.parent))).toMatchObject({ fed: parentFed });
+    expect(await t.run(ctx => ctx.db.get("pipes", ids.parent))).toMatchObject({ fed: 100 + fed, spent, pendingFedAdjustment: pending });
     await t.mutation(internal.pipes.processPipeDeletion, { jobId: job.jobId });
-    expect(await t.run(ctx => ctx.db.get("pipes", ids.parent))).toMatchObject({ fed: parentFed });
+    expect(await t.run(ctx => ctx.db.get("pipes", ids.parent))).toMatchObject({ fed: 100 + fed, spent, pendingFedAdjustment: pending });
     expect(await t.run(ctx => ctx.db.query("events").collect())).toEqual([]);
   } finally { vi.useRealTimers(); }
 });
@@ -169,4 +170,93 @@ it("preserves complete paired operations across tied-date payer-only pages", asy
     expect(events.filter(event => event.type !== "pipe_creation" && event.type !== "pipe_deletion")).toEqual(originalEvents);
     expect(events.filter(event => event.type === "pipe_creation" || event.type === "pipe_deletion")).toHaveLength(2);
   } finally { vi.useRealTimers(); }
+});
+
+it.each([false, true])("inherits the full subtree's signed amounts once without its capacity (delete history=%s)", async deleteTransactions => {
+  vi.useFakeTimers();
+  try {
+    const t = convexTest(schema, modules);
+    const { userId, parent, branch, sibling } = await t.run(async ctx => {
+      const userId = await ctx.db.insert("users", { username: "alice", email: "a", password: "hash" });
+      const base = { userId, icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0 };
+      const parent = await ctx.db.insert("pipes", {
+        ...base, name: "Home", fed: 10, spent: 5, pendingFedAdjustment: 3, sourceType: "boiler", contributedFed: 500,
+      });
+      const sibling = await ctx.db.insert("pipes", { ...base, parentId: parent, name: "Coffee", capacity: 30 });
+      const branch = await ctx.db.insert("pipes", {
+        ...base, parentId: parent, name: "Trip", fed: 20, spent: -10, pendingFedAdjustment: -5,
+      });
+      await ctx.db.insert("pipes", {
+        ...base, parentId: branch, name: "Hotel", capacity: 80, fed: 60, spent: 110, pendingFedAdjustment: 20,
+      });
+      return { userId, parent, branch, sibling };
+    });
+    const auth = t.withIdentity({ subject: userId });
+    const { jobId } = await auth.mutation(api.pipes.startPipeDeletion, { pipeId: branch, deleteTransactions });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await t.mutation(internal.pipes.processPipeDeletion, { jobId });
+    expect(await t.run(ctx => ctx.db.get("pipes", parent))).toMatchObject({
+      fed: 60, spent: 105, pendingFedAdjustment: 18, capacity: 0, contributedFed: 500,
+    });
+    const catalog = await auth.query(api.pipes.getPipes, {});
+    expect(catalog).toHaveLength(2);
+    expect(catalog.find(pipe => pipe._id === sibling)).toMatchObject({ fed: 30, spent: 0 });
+    expect(catalog.find(pipe => pipe._id === parent)).toMatchObject({
+      fed: 90, spent: 105, pendingFedAdjustment: 18, capacity: 30,
+    });
+  } finally { vi.useRealTimers(); }
+});
+
+it("rejects changes to frozen amounts even when the net balance is unchanged", async () => {
+  const t = convexTest(schema, modules);
+  const { child, jobId } = await t.run(async ctx => {
+    const userId = await ctx.db.insert("users", { username: "alice", email: "a", password: "hash" });
+    const base = { userId, icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0 };
+    const parentId = await ctx.db.insert("pipes", { ...base, name: "Home" });
+    const child = await ctx.db.insert("pipes", { ...base, parentId, name: "Trip", fed: 80, spent: 100 });
+    const { jobId } = await startPipeDeletionOperation(ctx, userId, { pipeId: child, deleteTransactions: false }, async () => {});
+    return { child, jobId };
+  });
+  const advance = () => t.run(ctx => processPipeDeletionOperation(ctx, jobId, async () => {}));
+  await advance();
+  await t.run(ctx => ctx.db.patch("pipes", child, { fed: 85, spent: 105 }));
+  await expect(advance()).rejects.toThrow("Pipe deletion balance changed");
+  expect(await t.run(ctx => ctx.db.get("pipes", child))).toMatchObject({ deletionJobId: jobId });
+});
+
+it.each([
+  { fed: 0, spent: Number.MAX_SAFE_INTEGER, childSpent: 1 },
+  { fed: Number.MAX_SAFE_INTEGER, spent: 0, childSpent: -1 },
+])("rejects unsafe inheritance or consolidation before freezing the subtree (spent=$spent)", async ({ fed, spent, childSpent }) => {
+  const t = convexTest(schema, modules);
+  const { child, userId } = await t.run(async ctx => {
+    const userId = await ctx.db.insert("users", { username: "alice", email: "a", password: "hash" });
+    const base = { userId, icon: "wallet", priority: 0, capacity: 0, fed: 0 };
+    const parentId = await ctx.db.insert("pipes", { ...base, name: "Home", fed, spent });
+    const child = await ctx.db.insert("pipes", { ...base, parentId, name: "Trip", spent: childSpent });
+    return { child, userId };
+  });
+  const auth = t.withIdentity({ subject: userId });
+  await expect(auth.mutation(api.pipes.startPipeDeletion, { pipeId: child, deleteTransactions: true })).rejects.toThrow("safe integer");
+  expect(await t.run(ctx => ctx.db.query("pipeDeletionJobs").collect())).toEqual([]);
+});
+
+it("redistributes inherited funding only within the surviving parent's tree", async () => {
+  const t = convexTest(schema, modules);
+  const { other, frozen, jobId } = await t.run(async ctx => {
+    const userId = await ctx.db.insert("users", { username: "alice", email: "a", password: "hash" });
+    const base = { userId, icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0 };
+    const parentId = await ctx.db.insert("pipes", { ...base, name: "Home" });
+    const child = await ctx.db.insert("pipes", { ...base, parentId, name: "Trip", fed: 80, spent: 100 });
+    const other = await ctx.db.insert("pipes", { ...base, name: "Other", fed: 50 });
+    const frozen = await ctx.db.insert("pipes", { ...base, parentId: other, name: "Frozen", capacity: 50 });
+    await startPipeDeletionOperation(ctx, userId, { pipeId: frozen, deleteTransactions: false }, async () => {});
+    const { jobId } = await startPipeDeletionOperation(ctx, userId, { pipeId: child, deleteTransactions: false }, async () => {});
+    return { other, frozen, jobId };
+  });
+  const advance = () => t.run(ctx => processPipeDeletionOperation(ctx, jobId, async () => {}));
+  await advance();
+  await advance();
+  expect(await t.run(ctx => ctx.db.get("pipes", other))).toMatchObject({ fed: 50 });
+  expect(await t.run(ctx => ctx.db.get("pipes", frozen))).toMatchObject({ fed: 0 });
 });

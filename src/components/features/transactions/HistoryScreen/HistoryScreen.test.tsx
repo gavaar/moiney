@@ -76,6 +76,22 @@ describe("HistoryScreen filters", () => {
     mocks.renderHistoryFeed.mockReset();
   });
 
+  it("limits activity to manual, automatic or all allocations and clears the selection", async () => {
+    render(<HistoryScreen />);
+    const activity = () => screen.getByRole("button", { name: "Activity" });
+    expect(activity().textContent).toContain("All activity");
+    const modes = { manual: "Manual allocations", automatic: "Automatic allocations", all: "All allocations" };
+    for (const [mode, label] of Object.entries(modes)) {
+      await userEvent.click(activity());
+      await userEvent.click(screen.getByText(label));
+      expect(activity().textContent).toContain(label);
+      expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({ fromDate: expect.any(Number), allocations: mode });
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(activity().textContent).toContain("All activity");
+    expect(mocks.renderHistoryFeed).toHaveBeenLastCalledWith({});
+  });
+
   it("keeps the previous history for an inverted date range and updates immediately once fixed", () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.UTC(2026, 2, 1));

@@ -1,16 +1,22 @@
 import { DimensionValue, Text, View } from "react-native";
 import { formatAmount } from "@/lib/format";
 import { colors } from "@/lib/styles";
-import type { PipeRule } from "@domain/pipes/rules";
+import { ownPipeSpending } from "@domain/pipes";
+import { Icon } from "@ui/Icon";
+import { SpendingBreakdown, type SpendingSource } from "./components/SpendingBreakdown/SpendingBreakdown";
 
 type PipeBarsProps = {
   fed: number;
   spent: number;
   capacity: number;
-  expected: number;
+  contributedFed?: number;
+  /** Omit while inactive. Changing pipeId dismisses an open breakdown. */
+  breakdown?: {
+    pipeId: SpendingSource["id"];
+    children: readonly SpendingSource[];
+  };
   pendingFedAdjustment?: number;
-  rule?: PipeRule;
-  sourceType?: "feed" | "boiler";
+  instantLeaf?: boolean;
   coverageProvidedCents?: number;
 };
 
@@ -21,6 +27,7 @@ function BarRow({
   maxAbs,
   color,
   dashed,
+  showInfo,
   coverageProvidedCents = 0,
 }: {
   label: string;
@@ -28,6 +35,7 @@ function BarRow({
   maxAbs: number;
   color: string;
   dashed?: boolean;
+  showInfo?: boolean;
   coverageProvidedCents?: number;
 }) {
   const w = `${(Math.abs(value) / maxAbs) * 100}%` as DimensionValue;
@@ -35,7 +43,9 @@ function BarRow({
 
   return (
     <View className="flex-row items-center" accessible={coverageProvidedCents > 0} accessibilityLabel={coverageProvidedCents > 0 ? `${formatAmount(value)} spent, ${formatAmount(coverageProvidedCents)} possible coverage provided` : undefined}>
-      <Text className="text-muted text-xs w-16">{label}</Text>
+      <Text className="text-muted text-xs w-16">
+        {label}{showInfo ? <> <Icon name="information-circle-outline" size={14} color={colors.muted} /></> : null}
+      </Text>
       <View className="flex-1 relative h-1">
         <View
           testID={`bar-${label}-fill`}
@@ -137,20 +147,31 @@ export function PipeBars({
   fed,
   spent,
   capacity,
-  expected,
+  contributedFed = 0,
+  breakdown,
   pendingFedAdjustment = 0,
-  rule,
-  sourceType,
+  instantLeaf = false,
   coverageProvidedCents = 0,
 }: PipeBarsProps) {
-  const showSpent = rule !== "instant_settlement" || coverageProvidedCents > 0;
+  const showSpent = !instantLeaf || spent !== 0 || coverageProvidedCents > 0;
   const maxAbs = Math.max(
     1,
     Math.abs(fed),
-    sourceType === "boiler" ? Math.abs(capacity) : 0,
-    showSpent ? Math.abs(spent) : 0,
-    showSpent && coverageProvidedCents > 0 ? Math.abs(spent) + coverageProvidedCents : 0,
-    Math.abs(expected),
+    Math.abs(capacity),
+    Math.abs(contributedFed),
+    Math.abs(spent) + coverageProvidedCents,
+  );
+  const ownSpent = ownPipeSpending(spent, breakdown?.children ?? []);
+  const hasBreakdown = breakdown !== undefined && breakdown.children.length > 0 && ownSpent !== 0;
+  const spentBar = (
+    <BarRow
+      label="spent"
+      value={spent}
+      maxAbs={maxAbs}
+      color={spent < 0 ? colors.primary : colors.error}
+      coverageProvidedCents={coverageProvidedCents}
+      showInfo={hasBreakdown}
+    />
   );
   return (
     <View className="gap-1">
@@ -159,33 +180,27 @@ export function PipeBars({
         pendingFedAdjustment={pendingFedAdjustment}
         maxAbs={maxAbs}
       />
-      {expected !== 0 ? (
-        <BarRow
-          label="expected"
-          value={expected}
-          maxAbs={maxAbs}
-          color={expected < 0 ? colors.errorDark : colors.error}
-          dashed
-        />
-      ) : null}
-      {sourceType === "boiler" && capacity !== 0 ? (
+      <BarRow
+        label="capacity"
+        value={capacity}
+        maxAbs={maxAbs}
+        color={capacity < 0 ? colors.errorDark : colors.error}
+        dashed
+      />
+      {contributedFed !== 0 ? (
         <BarRow
           label="contributed"
-          value={capacity}
+          value={contributedFed}
           maxAbs={maxAbs}
-          color={capacity < 0 ? colors.errorDark : colors.primary}
+          color={contributedFed < 0 ? colors.errorDark : colors.primary}
           dashed
         />
       ) : null}
-      {showSpent ? (
-        <BarRow
-          label="spent"
-          value={spent}
-          maxAbs={maxAbs}
-          color={spent < 0 ? colors.primary : colors.error}
-          coverageProvidedCents={coverageProvidedCents}
-        />
-      ) : null}
+      {showSpent && (hasBreakdown ? (
+        <SpendingBreakdown key={breakdown.pipeId} own={ownSpent} total={spent} childPipes={breakdown.children}>
+          {spentBar}
+        </SpendingBreakdown>
+      ) : spentBar)}
     </View>
   );
 }

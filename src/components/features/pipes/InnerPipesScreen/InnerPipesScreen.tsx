@@ -1,9 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { useIsFocused } from "expo-router/react-navigation";
 import { usePipeSelection } from "@features/pipes/context/PipeSelectionContext";
 import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import type { PipeModel } from "@features/pipes/data/pipes";
-import { expectedMonthlyCapacity } from "@domain/statistics/expectedMonthlyCapacity";
 import { getSubtreePipeIds } from "@features/pipes/data/subtree";
 import { prepareContingencyPreview } from "@features/pipes/data/contingencyPreview";
 import { PipesList } from "@features/pipes/components/PipesList";
@@ -16,7 +16,7 @@ import { PipeBars } from "./components/PipeBars";
 import { StatisticsRow } from "./components/StatisticsRow";
 import { AddChildPipeButton } from "./components/AddChildPipeButton";
 import { useRuleClock } from "@features/pipes/rules/use-rule-clock";
-import { useMonthlyPipeSpending } from "@features/statistics/useMonthlyPipeSpending";
+import { useMonthlyPipeActivity } from "@features/statistics/useMonthlyPipeActivity";
 
 type DetailsTab = "stats" | "latest";
 const initialDetails: { value: DetailsTab; expanded: boolean } = { value: "stats", expanded: true };
@@ -31,29 +31,29 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
   const { selectedPipe, selectedPipePath, selectPipe } = usePipeSelection();
   const { childrenByParent, allPipes } = usePipeCatalog();
 
-  const fed = selectedPipe?.fed ?? 0;
-  const spent = selectedPipe?.spent ?? 0;
-  const pendingFedAdjustment = selectedPipe?.pendingFedAdjustment ?? 0;
-  const capacity = selectedPipe?.capacity ?? 0;
-  const visualCapacity =
-    selectedPipe?.sourceType === "boiler"
-      ? (selectedPipe.contributedFed ?? 0)
-      : capacity;
+  const balances = {
+    fed: selectedPipe?.fed ?? 0,
+    spent: selectedPipe?.spent ?? 0,
+    capacity: selectedPipe?.capacity ?? 0,
+    pendingFedAdjustment: selectedPipe?.pendingFedAdjustment ?? 0,
+  };
   const isDeleting = Boolean(selectedPipe?.deletionJobId);
 
   const selectedId = selectedPipePath[selectedPipePath.length - 1];
-  const coverageProvided = selectedId ? prepareContingencyPreview(allPipes ?? []).forDonor(selectedId) : undefined;
+  const preview = prepareContingencyPreview(allPipes ?? []);
+  const coverage = selectedId ? preview.forSource(selectedId) : undefined;
+  const coverageProvided = selectedId ? preview.forDonor(selectedId) : undefined;
   const children = childrenByParent.get(selectedId) ?? [];
   const expensePipe = !isDeleting && children.length === 0 ? selectedPipe : null;
+  const focused = useIsFocused();
+  const expensePipeId = expensePipe?.id ?? null;
+  const activeExpensePipeId = useRef<PipeModel["id"] | null>(null);
+  useLayoutEffect(() => {
+    activeExpensePipeId.current = focused ? expensePipeId : null;
+    return () => { activeExpensePipeId.current = null; };
+  }, [expensePipeId, focused]);
   const ruleNow = useRuleClock(Boolean(selectedPipe));
-  const monthlySpent = useMonthlyPipeSpending(selectedId ?? null, ruleNow);
-  const expected = selectedPipe
-    ? expectedMonthlyCapacity(
-        { ...selectedPipe, capacity },
-        childrenByParent,
-        ruleNow,
-      )
-    : 0;
+  const monthlyActivity = useMonthlyPipeActivity(selectedId ?? null, ruleNow);
 
   const handleSelectPipe = useCallback(
     (id: PipeModel["id"]) => selectPipe([...selectedPipePath, id]),
@@ -66,7 +66,7 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
           <Breadcrumb />
         </ScrollView>
-        <OptionsButton pipeId={selectedId} disabled={isDeleting} />
+        <OptionsButton pipeId={selectedId} hasChildren={children.length > 0} disabled={isDeleting} />
       </View>
 
       <View style={{ flex: 3, minHeight: 0 }}>
@@ -78,7 +78,15 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
           </View>
         ) : expensePipe ? (
           <View style={{ flex: 1 }}>
-            <AmountForm pipeId={expensePipe.id} variant="spend" />
+            <AmountForm
+              pipeId={expensePipe.id}
+              variant="spend"
+              onSuccess={() => {
+                if (activeExpensePipeId.current === expensePipe.id) {
+                  setDetails({ value: "latest", expanded: true });
+                }
+              }}
+            />
           </View>
         ) : null}
         {children.length > 0 ? (
@@ -104,29 +112,33 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
           {
             value: "stats",
             label: "Stats",
-            renderContent: () => (
+            renderContent: (visible) => (
               <ScrollView
                 style={{ flexGrow: 0 }}
                 contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
                 keyboardShouldPersistTaps="handled"
               >
                 <PipeBars
-                  fed={fed}
-                  spent={spent}
-                  capacity={visualCapacity}
-                  expected={expected}
-                  pendingFedAdjustment={pendingFedAdjustment}
-                  rule={selectedPipe?.rule}
-                  sourceType={selectedPipe?.sourceType}
+                  {...balances}
+                  breakdown={focused && visible && selectedPipe
+                    ? { pipeId: selectedPipe.id, children }
+                    : undefined}
+                  contributedFed={selectedPipe?.sourceType === "boiler" ? selectedPipe.contributedFed : undefined}
+                  instantLeaf={children.length === 0 && selectedPipe?.rule === "instant_settlement"}
                   coverageProvidedCents={coverageProvided?.amountCents}
                 />
                 <View className="px-[20px]">
                   <StatisticsRow
-                    fed={fed}
-                    spent={spent}
-                    monthlySpent={monthlySpent}
-                    expected={expected}
-                    pendingFedAdjustment={pendingFedAdjustment}
+                    {...balances}
+                    monthlySpending={monthlyActivity}
+                    monthlyFunding={monthlyActivity?.funding}
+                    coverage={coverage}
+                    coverageProvided={coverageProvided}
+                    hasChildren={children.length > 0}
+                    createdAt={selectedPipe?.createdAt}
+                    balancePeriodStart={selectedPipe?.balancePeriodStart}
+                    rule={selectedPipe?.rule}
+                    cronNextDate={selectedPipe?.cronNextDate}
                     sourceType={selectedPipe?.sourceType}
                     contributedFed={selectedPipe?.contributedFed}
                     now={ruleNow}

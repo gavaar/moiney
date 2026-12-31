@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     {
       summary: { totalIncomeCents: 0, grossSpendingCents: 700, refundCents: 0, spendingTransactionCount: 1, refundTransactionCount: 0, largestSpendingTransactionCents: 700 },
       pipeSpending: [],
+      funding: [],
       titleSpending: [],
     }
   ],

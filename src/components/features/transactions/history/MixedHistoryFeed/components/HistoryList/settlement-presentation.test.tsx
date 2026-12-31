@@ -58,3 +58,18 @@ it("announces donor coverage without describing the donor as settled", () => {
   expect(screen.getByLabelText("Capacity before coverage: 60.00")).toBeTruthy();
   expect(screen.getByLabelText("Spent before coverage: 40.00")).toBeTruthy();
 });
+
+it("shows funding and remaining spending separately after self-destruct coverage", () => {
+  const source: SettlementEntry = {
+    ...event, cause: "self_destruct", coverage, after: { ...event.before, spent: 5000 },
+  };
+  const { unmount } = render(<SettlementHistoryRow event={source} onPress={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "View Groceries coverage: 20.00 covered by Safety net" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Event type: Coverage received" })).toBeTruthy();
+  unmount();
+  render(<SettlementDetailsModal event={source} onClose={vi.fn()} />);
+  expect(screen.getByText("Coverage before self-destruct")).toBeTruthy();
+  expect(screen.getByLabelText("Spent after coverage: 50.00")).toBeTruthy();
+  expect(screen.getByLabelText("Funding: 40.00")).toBeTruthy();
+  expect(screen.queryByText("After settlement")).toBeNull();
+});

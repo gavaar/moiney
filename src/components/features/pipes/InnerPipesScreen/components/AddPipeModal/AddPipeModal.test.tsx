@@ -57,7 +57,12 @@ describe("contextual child creation", () => {
     click("Next step");
     expect(screen.queryByRole("alert")).toBeNull();
     click("Next step");
-    expect(screen.getAllByRole("alert").some(warning => warning.textContent?.includes("lose its ability to record expenses"))).toBe(true);
+    const warnings = screen.getAllByRole("alert").map(warning => warning.textContent).join(" ");
+    expect(warnings).toMatch(/own capacity.*zero.*total capacity.*children/i);
+    expect(warnings).toMatch(/manual funding.*starts with no funds.*existing funds stay in 'Wallet'/i);
+    expect(warnings).toMatch(/spending.*refunds.*adjustments stay.*Wallet.*until monthly settlement/i);
+    expect(warnings).toMatch(/first of each month at 05:00 UTC.*replaces.*scheduled deletion/i);
+    expect(warnings).toMatch(/no longer record expenses.*send transfers.*settle it manually/i);
     expect(screen.queryByRole("button", { name: "Dismiss warning" })).toBeNull();
     const checkbox = screen.getByRole("checkbox", { name: "I understand" });
     for (const warning of screen.getAllByRole("alert")) {
@@ -67,6 +72,23 @@ describe("contextual child creation", () => {
     click("Owner pipe"); click("Savings");
     // Savings already has a child, so no transition warnings are needed.
     expect(screen.getByLabelText("Step 1 of 2")).toBeTruthy();
+  });
+
+  it("explains how automatic funding changes the first child and resets acknowledgement", () => {
+    renderModal("Manual"); fill("Name", "Food"); acknowledgeWarnings();
+    click("Previous step"); click("Previous step");
+    fireEvent.click(screen.getByRole("radio", { name: "Automatic funding" }));
+    click("Next step"); click("Next step");
+    expect(screen.getByText(/funds.*move.*priority/i)).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "I understand" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("names the donor whose coverage the owner loses on its first child", () => {
+    catalog.allPipes = [{ ...owner, parentId: otherId, contingencyPipeId: nested.id }, other, nested];
+    renderModal("Manual");
+    click("Next step"); click("Next step");
+    expect(screen.getByText(/excess funds from 'Wallet' can return to its owner/i)).toBeTruthy();
+    expect(screen.getByText(/'Nested' will stop protecting 'Wallet'/)).toBeTruthy();
   });
 
   it("offers future-child contingency and submits atomically from the owner page without Run now", async () => {
@@ -167,7 +189,9 @@ describe("contextual child creation", () => {
 
   it("validates the destruct date and preserves it while navigating before atomic submission", async () => {
     vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(Date.UTC(2026, 8, 20, 18));
-    renderModal("Self-destruct"); fill("Name", "Madrid"); click("Next step");
+    renderModal("Self-destruct");
+    expect(screen.getByText(/funding and spending.*parent/i)).toBeTruthy();
+    fill("Name", "Madrid"); click("Next step");
     click("Destruct date"); fireEvent.click(screen.getByTestId("day-20"));
     expect(screen.getByText("Choose a future deletion date (05:00 UTC)")).toBeTruthy();
     click("Destruct date"); fireEvent.click(screen.getByTestId("day-21"));
@@ -246,7 +270,7 @@ describe("contextual child creation", () => {
     renderModal("Manual"); fill("Name", " Food "); click("Increase Priority"); fill("Starting capacity?", capacity);
     click("Next step"); fill("Description", "Lunch budget"); click("Next step");
     fireEvent.click(screen.getByRole("checkbox", { name: "I understand" })); click("Submit");
-    await waitFor(() => expect(addPipe).toHaveBeenCalledExactlyOnceWith({ parentId, name: "Food", description: "Lunch budget", icon: "valve", priority: 1, capacity: cents }));
+    await waitFor(() => expect(addPipe).toHaveBeenCalledExactlyOnceWith({ parentId, name: "Food", description: "Lunch budget", icon: "valve", priority: 1, fundingMode: "manual", capacity: cents }));
   });
 
   it("renders nothing when not visible", () => {
@@ -270,7 +294,7 @@ describe("contextual child creation", () => {
   });
   it("submits blank capacity as zero with the selected type's default icon", async () => {
     renderModal("Manual"); fill("Name", "Food"); acknowledgeWarnings(); click("Submit");
-    await waitFor(() => expect(addPipe).toHaveBeenCalledWith({ name: "Food", icon: "valve", description: undefined, priority: 0, capacity: 0, parentId }));
+    await waitFor(() => expect(addPipe).toHaveBeenCalledWith({ name: "Food", icon: "valve", description: undefined, priority: 0, fundingMode: "manual", capacity: 0, parentId }));
   });
   it("keeps a failed submission error and acknowledged warnings visible without dismissal", async () => {
     addPipe.mockRejectedValueOnce(new Error("Server error")); renderModal("Manual"); fill("Name", "Food"); acknowledgeWarnings(); click("Submit");

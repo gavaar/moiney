@@ -1,21 +1,24 @@
 import { Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { settlementBalance } from "@domain/pipes";
 import { formatAmount } from "@/lib/format";
 import { colors } from "@/lib/styles";
 
 type Props = {
-  expected: number;
+  capacity: number;
+  remainingCents: number;
   spent: number;
   fed: number;
   pendingFedAdjustment: number;
 };
 
-export function RemainingExpectedDetails({
-  expected,
+export function RemainingCapacityDetails({
+  capacity,
+  remainingCents,
   spent,
   fed,
   pendingFedAdjustment,
 }: Props) {
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
   const rowHeight = 20 * fontScale;
   // These are net current-cycle amounts, not a replay of historical expenses.
   const simple = spent - pendingFedAdjustment;
@@ -23,17 +26,14 @@ export function RemainingExpectedDetails({
     { value: pendingFedAdjustment, color: colors.accent },
     { value: simple, color: colors.error },
   ];
-  const negativeExtent = Math.max(
-    -Math.min(expected, 0),
-    spending.reduce((sum, segment) => sum - Math.min(segment.value, 0), 0),
-  );
+  const negativeExtent = spending.reduce((sum, segment) => sum - Math.min(segment.value, 0), 0);
   const positiveExtent = Math.max(
-    expected,
+    capacity,
     spending.reduce((sum, segment) => sum + Math.max(segment.value, 0), 0),
   );
-  const range = negativeExtent + positiveExtent || 1;
+  const range = negativeExtent + positiveExtent;
   const zero = (negativeExtent / range) * 100;
-  const funding = fed - spent + pendingFedAdjustment;
+  const funding = settlementBalance({ fed, spent, pendingFedAdjustment });
 
   function segmentStyle(start: number, value: number): ViewStyle {
     return {
@@ -57,25 +57,20 @@ export function RemainingExpectedDetails({
   });
 
   return (
-    <View style={{ width: Math.min(320, width * 0.85 - 18) }}>
+    <View style={{ width: 320, maxWidth: "100%" }}>
       <View className="flex-row items-center gap-2 my-2">
         <View className="gap-2">
-          <Text className="text-text text-sm" style={{ lineHeight: 20 }}>expected</Text>
+          <Text className="text-text text-sm" style={{ lineHeight: 20 }}>capacity</Text>
           <Text className="text-text text-sm" style={{ lineHeight: 20 }}>spent</Text>
         </View>
         <View className="flex-1 gap-2">
           <View
             accessible
             accessibilityRole="image"
-            accessibilityLabel={`Expected ${formatAmount(expected)}`}
+            accessibilityLabel={`Capacity ${formatAmount(capacity)}`}
             style={{ height: rowHeight }}
           >
-            {expected !== 0 ? (
-              <View style={[
-                segmentStyle(0, expected),
-                { backgroundColor: colors.errorDark },
-              ]} />
-            ) : null}
+            <View style={[segmentStyle(0, capacity), { backgroundColor: colors.errorDark }]} />
           </View>
           <View
             accessible
@@ -87,11 +82,11 @@ export function RemainingExpectedDetails({
           </View>
           <View
             pointerEvents="none"
-            style={{ position: "absolute", left: `${zero}%`, top: 0, bottom: 0, width: 1, backgroundColor: colors.muted, transform: [{ translateX: zero === 100 ? -1 : 0 }] }}
+            style={{ position: "absolute", left: `${zero}%`, top: 0, bottom: 0, width: 1, backgroundColor: colors.muted }}
           />
         </View>
         <View className="gap-2 items-end">
-          <Text className="text-errorMuted text-sm" style={{ lineHeight: 20 }}>{formatAmount(expected)}</Text>
+          <Text className="text-errorMuted text-sm" style={{ lineHeight: 20 }}>{formatAmount(capacity)}</Text>
           <Text className="text-error text-sm" style={{ lineHeight: 20 }}>{formatAmount(spent)}</Text>
         </View>
       </View>
@@ -100,17 +95,15 @@ export function RemainingExpectedDetails({
         <Text className="text-error text-sm">Paid here</Text>
       </View>
       <Text className="text-text text-sm">
-        The monthly expected amount is <Text className="text-errorMuted">{formatAmount(expected)}</Text>.
+        The current capacity is <Text className="text-errorMuted">{formatAmount(capacity)}</Text>.
       </Text>
       <Text className="text-text text-sm mt-2">
-        {"After "}<Text className="text-error">{formatAmount(spent)}</Text> in currently tracked spending,
-        {" "}<Text className="text-primaryDark">{formatAmount(expected - spent)}</Text> remains.
+        {`After ${formatAmount(spent)} in currently tracked spending, ${formatAmount(remainingCents)} remains.`}
         {" Spending before the last settlement is not included."}
       </Text>
       <Text className="text-text text-sm mt-2">
-        {funding < 0 ? "This pipe should have a funding shortfall of " : "This pipe should have "}
-        <Text className="text-primaryDark">{formatAmount(Math.abs(funding))}</Text>
-        {funding < 0 ? "." : " of funding left after settlement."}
+        {funding < 0 ? "Before settlement, the funding shortfall is " : "Before settlement, the funding balance is "}
+        <Text className="text-primaryDark">{formatAmount(Math.abs(funding))}</Text>.
       </Text>
     </View>
   );

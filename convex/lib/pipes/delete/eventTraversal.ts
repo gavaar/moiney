@@ -18,6 +18,16 @@ export async function processEventDeletionPage(ctx: MutationCtx, job: Doc<"pipeD
       if (job.deleteTransactions) await deleteHistoryOperation(ctx, job.userId, entry.operationId);
       continue;
     }
+    if (entry.type === "allocation" || entry.type === "automatic_allocation") {
+      if (!job.deleteTransactions) continue;
+      if (!members.has(entry.targetPipeId)) {
+        const target = await ctx.db.get("pipes", entry.targetPipeId);
+        if (target && target.userId !== job.userId) throw new Error("Not authorized");
+        if (target) continue;
+      }
+      await deleteHistoryOperation(ctx, job.userId, entry.operationId);
+      continue;
+    }
     const snapshot = await readFinancialSnapshot(ctx, job.userId, entry.operationId);
     const roles = transactionRoleEntries(snapshot);
     // Assign shared operations to their first deleted member, not every perspective.
@@ -38,8 +48,8 @@ export async function processEventDeletionPage(ctx: MutationCtx, job: Doc<"pipeD
   return page;
 }
 
-export async function hasRetainedFinancialHistory(ctx: MutationCtx, userId: Id<"users">, pipeId: Id<"pipes">) {
-  for (const type of ["feed", "transaction", "transfer", "third_party_transaction"] as const) {
+export async function hasRetainedArchiveActivity(ctx: MutationCtx, userId: Id<"users">, pipeId: Id<"pipes">) {
+  for (const type of ["feed", "transaction", "transfer", "third_party_transaction", "allocation", "automatic_allocation"] as const) {
     const event = await ctx.db.query("events").withIndex("by_userId_pipeId_type", q =>
       q.eq("userId", userId).eq("pipeId", pipeId).eq("type", type)).first();
     if (event) return true;

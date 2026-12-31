@@ -2,11 +2,21 @@ import { Text, View } from "react-native";
 import type { Id } from "@convex/_generated/dataModel";
 import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import { buildPipeTree, PipeTreeItem } from "@features/pipes/PipeTree";
+import type { HistoryFilters } from "@features/transactions/history/data/history-filters";
 import { Button } from "@ui/Button";
 import { Input } from "@ui/Input";
 
+const activityOptions = [
+  { id: "any", label: "All activity" },
+  { id: "all", label: "All allocations" },
+  { id: "manual", label: "Manual allocations" },
+  { id: "automatic", label: "Automatic allocations" },
+] as const;
+
 type Props = {
   title: string;
+  allocations: HistoryFilters["allocations"];
+  setAllocations: (mode: HistoryFilters["allocations"]) => void;
   pipeIds: readonly Id<"pipes">[];
   fromDate: Date | null;
   toDate: Date | null;
@@ -19,14 +29,14 @@ type Props = {
 };
 
 export function HistoryFilterControls({
-  title, pipeIds, fromDate, toDate, dateError, setTitle, setPipes, setFromDate, setToDate, clear,
+  title, allocations, pipeIds, fromDate, toDate, dateError, setTitle, setAllocations, setPipes, setFromDate, setToDate, clear,
 }: Props) {
   const { allPipes } = usePipeCatalog();
 
   return (
     <View className="gap-2 border-b border-border px-4 pb-3">
       <View className="flex-row flex-wrap items-center gap-3">
-        <View className="w-48 max-w-full grow">
+        <View className="w-40 max-w-full grow">
           <Input
             type="text"
             accessibilityLabel="Title contains"
@@ -69,6 +79,19 @@ export function HistoryFilterControls({
           <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
             <Text className="text-muted" aria-hidden>-</Text>
           </View>
+        </View>
+        <View className="w-48 max-w-full grow">
+          <Input
+            type="select"
+            accessibilityLabel="Activity"
+            items={activityOptions}
+            renderItem={item => <Text className="text-text text-sm">{item.label}</Text>}
+            value={allocations ?? "any"}
+            onChange={id => {
+              const choice = activityOptions.find(option => option.id === id);
+              if (choice) setAllocations(choice.id === "any" ? undefined : choice.id);
+            }}
+          />
         </View>
         <Button
           title="Clear"

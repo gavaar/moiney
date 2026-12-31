@@ -135,12 +135,13 @@ describe("contingency configuration boundaries", () => {
   });
 
   it("clears surviving references when donor deletion finalizes, including retries", async () => {
-    const { t, auth, userId, source, donor } = await setup();
+    const { t, auth, userId, source, donor, root } = await setup();
     await auth.mutation(api.pipes.updatePipe, { pipeId: source, contingencyPipeId: donor });
     const jobId = await t.run(async ctx => {
       const jobId = await ctx.db.insert("pipeDeletionJobs", {
         userId,
         deleteTransactions: false,
+        parentPipeId: root,
         memberPipeIds: [donor],
         initialBalance: 0,
         historySource: "events",

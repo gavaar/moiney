@@ -1,5 +1,6 @@
 export {
   assertAmountLimit,
+  assertSafeAmount,
   divideMoney,
   formatMoneyInput,
   parseMoney,

@@ -1,5 +1,17 @@
 import { validateTransactionAmount } from "../money/money";
+import { isFinancialEvent, isValidAllocationPerspective } from "./operations";
 import type { HistoryEvent } from "./types";
+
+/** Signed funding from this pipe's perspective, even when the other entry is on another page. */
+export function eventFundingCents(event: HistoryEvent): number {
+  if (event.type === "feed") return validateTransactionAmount(event.value, "feed");
+  if (event.type === "transfer") return validateTransactionAmount(event.value, "transaction");
+  if (event.type === "allocation" || event.type === "automatic_allocation") {
+    if (!isValidAllocationPerspective(event)) throw new Error("Invalid allocation entry");
+    return event.amountCents;
+  }
+  return 0;
+}
 
 export type EventFinancialContribution = {
   incomeCents: number;
@@ -8,7 +20,7 @@ export type EventFinancialContribution = {
 };
 
 export function eventFinancialContribution(event: HistoryEvent): EventFinancialContribution {
-  if (event.type !== "pipe_creation" && event.type !== "pipe_deletion" && event.type !== "settlement" && event.type !== "settlement_coverage") {
+  if (isFinancialEvent(event)) {
     validateTransactionAmount(event.value, event.type === "feed" ? "feed" : "transaction");
   }
   const spendingValue = event.type === "third_party_transaction" ||

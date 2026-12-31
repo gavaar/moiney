@@ -3,49 +3,68 @@ import { allocateContingencyCoverage, calculateContingencyCoverage } from "./con
 
 describe("settlement-time contingency coverage", () => {
   it.each([
-    { spent: 7000, capacity: 4000, fed: 6000, donorSpent: 4000, expected: 2000 },
-    { spent: 0, capacity: -3000, fed: 5000, donorSpent: 1000, expected: 3000 },
-    { spent: 100, capacity: -5000, fed: 8000, donorSpent: 1000, expected: 5100 },
-    { spent: 4000, capacity: 4000, fed: 5000, donorSpent: 0, expected: 0 },
-    { spent: 0, capacity: 4000, fed: 5000, donorSpent: 0, expected: 0 },
-    { spent: 5000, capacity: 4000, fed: 1000, donorSpent: 2000, expected: 0 },
-    { spent: 5000, capacity: 4000, fed: -100, donorSpent: 0, expected: 0 },
-    { spent: 5000, capacity: 4000, fed: -100, donorSpent: -500, expected: 400 },
-    { spent: -100, capacity: -500, fed: 1000, donorSpent: 0, expected: 400 },
-  ])("covers $expected cents for source spent=$spent/capacity=$capacity and donor fed=$fed/spent=$donorSpent", row => {
-    expect(calculateContingencyCoverage({ spent: row.spent, capacity: row.capacity },
+    { spent: 7000, sourceFed: 4000, fed: 6000, donorSpent: 4000, expected: 2000 },
+    { spent: 0, sourceFed: -3000, fed: 5000, donorSpent: 1000, expected: 3000 },
+    { spent: 100, sourceFed: -5000, fed: 8000, donorSpent: 1000, expected: 5100 },
+    { spent: 4000, sourceFed: 4000, fed: 5000, donorSpent: 0, expected: 0 },
+    { spent: 0, sourceFed: 4000, fed: 5000, donorSpent: 0, expected: 0 },
+    { spent: 5000, sourceFed: 4000, fed: 1000, donorSpent: 2000, expected: 0 },
+    { spent: 5000, sourceFed: 4000, fed: -100, donorSpent: 0, expected: 0 },
+    { spent: 5000, sourceFed: 4000, fed: -100, donorSpent: -500, expected: 400 },
+    { spent: -100, sourceFed: -500, fed: 1000, donorSpent: 0, expected: 400 },
+  ])("covers $expected cents for source spent=$spent/fed=$sourceFed and donor fed=$fed/spent=$donorSpent", row => {
+    expect(calculateContingencyCoverage({ spent: row.spent, fed: row.sourceFed },
       { fed: row.fed, spent: row.donorSpent })).toBe(row.expected);
   });
 
-  it.each(["instant_settlement"] as const)("does not create a claim for a %s source", rule => {
-    expect(calculateContingencyCoverage({ capacity: -1000, spent: 3000, rule }, { fed: 8000, spent: 0 })).toBe(0);
+  it.each([
+    { fed: 20, spent: 70, pendingFedAdjustment: 10, capacity: 100, expected: 40 },
+    { fed: 100, spent: 70, pendingFedAdjustment: 0, capacity: 10, expected: 0 },
+    { fed: -20, spent: 0, pendingFedAdjustment: 0, capacity: -100, expected: 20 },
+    { fed: 0, spent: 0, pendingFedAdjustment: 0, capacity: -100, expected: 0 },
+    { fed: 0, spent: 70, pendingFedAdjustment: 70, capacity: 0, expected: 0 },
+    { fed: -20, spent: -10, pendingFedAdjustment: -10, capacity: 0, expected: 20 },
+  ])("covers a funding shortfall of $expected independently of capacity $capacity", ({ expected, ...source }) => {
+    const donor = { fed: 100, spent: 0 };
+    expect(calculateContingencyCoverage(source, donor)).toBe(expected);
+    expect(allocateContingencyCoverage([{ sourceId: "source", ...source }], donor)).toEqual(
+      expected ? [{ sourceId: "source", coverageCents: expected }] : [],
+    );
   });
-  it("allows self-destruct to cover overspending before its final settlement", () => {
-    expect(calculateContingencyCoverage({ capacity: -1000, spent: 3000, rule: "self_destruct" }, { fed: 8000, spent: 0 })).toBe(4000);
+
+  it.each(["instant_settlement"] as const)("does not create a claim for a %s source", rule => {
+    expect(calculateContingencyCoverage({ fed: -1000, spent: 3000, rule }, { fed: 8000, spent: 0 })).toBe(0);
+  });
+  it("allows self-destruct to cover outstanding debt before deletion", () => {
+    expect(calculateContingencyCoverage({ fed: -1000, spent: 3000, rule: "self_destruct" }, { fed: 8000, spent: 0 })).toBe(4000);
   });
 
   it.each([0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])("rejects non-integer or unsafe balances (%s)", value => {
-    expect(() => calculateContingencyCoverage({ capacity: 0, spent: value }, { fed: 1000, spent: 0 })).toThrow();
-    expect(() => calculateContingencyCoverage({ capacity: value, spent: 1000 }, { fed: 1000, spent: 0 })).toThrow();
-    expect(() => calculateContingencyCoverage({ capacity: 0, spent: 1000 }, { fed: value, spent: 0 })).toThrow();
-    expect(() => calculateContingencyCoverage({ capacity: 0, spent: 1000 }, { fed: 1000, spent: value })).toThrow();
+    expect(() => calculateContingencyCoverage({ fed: 0, spent: value }, { fed: 1000, spent: 0 })).toThrow();
+    expect(() => calculateContingencyCoverage({ fed: 0, spent: 1000, pendingFedAdjustment: value }, { fed: 1000, spent: 0 })).toThrow();
+    expect(() => calculateContingencyCoverage({ fed: value, spent: 1000 }, { fed: 1000, spent: 0 })).toThrow();
+    expect(() => calculateContingencyCoverage({ fed: 0, spent: 1000 }, { fed: value, spent: 0 })).toThrow();
+    expect(() => calculateContingencyCoverage({ fed: 0, spent: 1000 }, { fed: 1000, spent: value })).toThrow();
   });
 
   it("rejects unsafe derived differences without rejecting exact large balances", () => {
-    expect(() => calculateContingencyCoverage({ capacity: -1, spent: Number.MAX_SAFE_INTEGER }, { fed: 1000, spent: 0 })).toThrow();
-    expect(() => calculateContingencyCoverage({ capacity: 0, spent: 1000 }, { fed: Number.MAX_SAFE_INTEGER, spent: -1 })).toThrow();
-    expect(calculateContingencyCoverage({ capacity: 0, spent: Number.MAX_SAFE_INTEGER },
+    expect(() => calculateContingencyCoverage(
+      { fed: Number.MAX_SAFE_INTEGER, spent: 2, pendingFedAdjustment: 2 }, { fed: 1000, spent: 0 },
+    )).toThrow();
+    expect(() => calculateContingencyCoverage({ fed: -1, spent: Number.MAX_SAFE_INTEGER }, { fed: 1000, spent: 0 })).toThrow();
+    expect(() => calculateContingencyCoverage({ fed: 0, spent: 1000 }, { fed: Number.MAX_SAFE_INTEGER, spent: -1 })).toThrow();
+    expect(calculateContingencyCoverage({ fed: 0, spent: Number.MAX_SAFE_INTEGER },
       { fed: Number.MAX_SAFE_INTEGER, spent: 0 })).toBe(Number.MAX_SAFE_INTEGER);
   });
 
   it("does not count pending external payment adjustments as donor liquidity", () => {
     const donor = { fed: 4000, spent: 3000, pendingFedAdjustment: 9000 };
-    expect(calculateContingencyCoverage({ capacity: 4000, spent: 7000 }, donor)).toBe(1000);
+    expect(calculateContingencyCoverage({ fed: 4000, spent: 7000 }, donor)).toBe(1000);
   });
 });
 
 describe("one donor's same-occurrence, same-priority coverage claims", () => {
-  const claim = (sourceId: string, demandCents: number) => ({ sourceId, capacity: 0, spent: demandCents });
+  const claim = (sourceId: string, demandCents: number) => ({ sourceId, fed: 0, spent: demandCents });
 
   it("splits available funding equally with deterministic integer remainders", () => {
     const claims = [claim("c", 1000), claim("b", 1000), claim("a", 1000)];
@@ -70,7 +89,7 @@ describe("one donor's same-occurrence, same-priority coverage claims", () => {
       claim("b", 200),
       claim("zero", 0),
       { ...claim("instant", 1000), rule: "instant_settlement" },
-      { sourceId: "debt", capacity: -50, spent: 0 },
+      { sourceId: "debt", fed: -50, spent: 0 },
     ], { fed: 1000, spent: 0 })).toEqual([{ sourceId: "a", coverageCents: 100 }, { sourceId: "b", coverageCents: 200 }, { sourceId: "debt", coverageCents: 50 },]);
     expect(allocateContingencyCoverage([claim("a", 100)], { fed: 100, spent: 100 })).toEqual([]);
     expect(allocateContingencyCoverage([], { fed: 100, spent: 0 })).toEqual([]);

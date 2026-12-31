@@ -1,4 +1,5 @@
 import { formatMoneyInput } from "@domain/money";
+import { pipeFundingMode } from "@domain/pipes";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import { safeIconName, type IconName } from "@ui/Icon";
 import { createRuleDraft, type RuleDraft } from "@features/pipes/rules/rule-draft";
@@ -13,6 +14,7 @@ export type PipeDraft = Omit<RuleDraft, "selectedRule"> & {
   description: string;
   icon: IconName | "";
   priority: number;
+  automaticFunding: boolean;
   capacity: string;
   contingencyPipeId: string | null;
 };
@@ -29,6 +31,7 @@ export function createPipeDraft(pipe?: PipeModel, ownerId: string | null = null)
     description: pipe?.description ?? "",
     icon: pipe ? safeIconName(pipe.icon) : "pipe",
     priority: pipe?.priority ?? 0,
+    automaticFunding: pipe ? pipeFundingMode(pipe) === "automatic" : false,
     capacity: pipe ? formatMoneyInput(pipe.capacity) : "",
     contingencyPipeId: pipe?.contingencyPipeId ?? null
   };

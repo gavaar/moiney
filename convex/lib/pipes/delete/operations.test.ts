@@ -33,7 +33,7 @@ describe("processPipeDeletionOperation finalization", () => {
         get: vi.fn().mockResolvedValue(job),
         query: vi.fn(() => ({
           withIndex: vi.fn(() => ({
-            collect: vi.fn().mockResolvedValue(allPipes),
+            take: vi.fn().mockResolvedValue(allPipes),
             unique: vi.fn().mockResolvedValue(null),
           })),
         })),
@@ -82,12 +82,12 @@ describe("processPipeDeletionOperation finalization", () => {
         spent: 10,
       },
     ];
-    const collect = vi.fn().mockResolvedValue(allPipes);
+    const take = vi.fn().mockResolvedValue(allPipes);
     const ctx = {
       db: {
         get: vi.fn().mockResolvedValue(job),
         query: vi.fn(() => ({
-          withIndex: vi.fn(() => ({ collect, unique: vi.fn().mockResolvedValue(null) })),
+          withIndex: vi.fn(() => ({ take, unique: vi.fn().mockResolvedValue(null) })),
         })),
         delete: vi.fn(),
         patch: vi.fn(),
@@ -103,7 +103,9 @@ describe("processPipeDeletionOperation finalization", () => {
 
     expect(ctx.db.patch).toHaveBeenCalledWith("pipes", "parent", {
       fed: 130,
+      spent: 0,
       rule: "instant_settlement",
+      contingencyPipeId: undefined,
       capUpdateValue: undefined,
       cronNextDate: undefined,
       cronInterval: undefined,
@@ -144,7 +146,7 @@ describe("processPipeDeletionOperation finalization", () => {
         get: vi.fn().mockResolvedValue(job),
         query: vi.fn(() => ({
           withIndex: vi.fn(() => ({
-            collect: vi.fn().mockResolvedValue(allPipes),
+            take: vi.fn().mockResolvedValue(allPipes),
             unique: vi.fn().mockResolvedValue(null),
           })),
         })),
@@ -162,7 +164,9 @@ describe("processPipeDeletionOperation finalization", () => {
 
     expect(ctx.db.patch).toHaveBeenCalledWith("pipes", "parent", {
       fed: 120,
+      spent: 0,
       rule: "instant_settlement",
+      contingencyPipeId: undefined,
       capUpdateValue: undefined,
       cronNextDate: undefined,
       cronInterval: undefined,
@@ -236,10 +240,11 @@ describe("processPipeDeletionOperation finalization", () => {
         get: vi.fn().mockResolvedValue(job),
         query: vi.fn(() => ({
           withIndex: vi.fn(() => ({
-            collect: vi.fn().mockResolvedValue(allPipes),
+            take: vi.fn().mockResolvedValue(allPipes),
             unique: vi.fn().mockResolvedValue(null),
           })),
         })),
+        insert: vi.fn().mockResolvedValueOnce("source").mockResolvedValueOnce("destination"),
         delete: vi.fn(),
         patch: vi.fn(),
       },

@@ -5,7 +5,7 @@ import { isFeedKind, PIPE_KINDS, type PipeKind } from "@features/pipes/rules/con
 import { eligibleContingencies, pipeFormPolicy, type PipeFormContext } from "./pipe-form-policy";
 
 const OPTION_KEYS = ["capValue", "interval", "unit", "pacing", "starting", "deletionDate", "contingencyPipeId"] as const;
-const COMMON_KEYS = ["ownerId", "name", "description", "icon", "priority", "capacity", "amount", "contributed"] as const;
+const COMMON_KEYS = ["ownerId", "name", "description", "icon", "priority", "automaticFunding", "capacity", "amount", "contributed"] as const;
 type Options = Pick<PipeDraft, typeof OPTION_KEYS[number]>;
 type CommonFields = Pick<PipeDraft, typeof COMMON_KEYS[number]>;
 type Variant = { initial: Options; edits: Partial<Options> };

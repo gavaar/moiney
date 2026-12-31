@@ -4,7 +4,6 @@ import { act, render as renderComponent, screen, fireEvent } from "@testing-libr
 import { ConfirmModalProvider } from "@ui/ConfirmModal";
 import type { Id } from "@convex/_generated/dataModel";
 import type { PipeModel } from "@features/pipes/data/pipes";
-import { computeElapsedIntervals } from "@domain/scheduling";
 import { EditPipeModal } from "./EditPipeModal";
 
 vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => true }));
@@ -78,10 +77,10 @@ describe("pipe behavior editing", () => {
   });
   it("updates the behavior summary when the selected type changes", () => {
     open(pipe(), vi.fn(), true);
-    expect(screen.getByText("Accumulate spending; settle when you choose.")).toBeTruthy();
+    expect(screen.getByText("Track spending and settle when you choose.")).toBeTruthy();
     click("Pipe type"); click("Instant");
-    expect(screen.getByText("Settle spending immediately, to show exact holdings.")).toBeTruthy();
-    expect(screen.queryByText("Accumulate spending; settle when you choose.")).toBeNull();
+    expect(screen.getByText("Settle each expense or refund immediately.")).toBeTruthy();
+    expect(screen.queryByText("Track spending and settle when you choose.")).toBeNull();
   });
   it("initializes timed fields from the saved rule", () => {
     open(timed({ capUpdateValue: 10000, cronInterval: { interval: 2, unit: "years" } }));
@@ -98,14 +97,16 @@ describe("pipe behavior editing", () => {
     open(timed({ capacity: 10000, capUpdateValue: 120000, cronInterval: { interval: 1, unit: "years" }, cronNextDate: Date.UTC(2099, 0, 15, 12) }));
     click("Spread over"); click("Monthly");
     expect(screen.getByText("Saves as 100.00 every 1 month.")).toBeTruthy();
-    expect(screen.getByText("After settlement: capacity will become whatever funds are left plus 100.00.")).toBeTruthy();
+    expect(screen.getByText("New capacity equals current capacity minus spending after coverage, plus 100.00.")).toBeTruthy();
     await submit();
     expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ ruleConfig: expect.objectContaining({ capUpdateValue: 10000, interval: 1, unit: "months" }) }));
   });
   it("uses the normalized installment schedule in backdated-credit warnings", () => {
-    open(timed({ capUpdateValue: 120000, cronInterval: { interval: 1, unit: "years" } })); click("Spread over"); click("Monthly");
-    const elapsed = computeElapsedIntervals(Date.UTC(2026, 0, 15, 12), 1, "months", Date.now());
-    expect(screen.getByText(`Saving adds ${(elapsed * 100).toFixed(2)} capacity for the ${elapsed} months since the starting date.`)).toBeTruthy();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 3, 14, 12));
+    open(timed({ capUpdateValue: 120000, cronInterval: { interval: 1, unit: "years" } }));
+    click("Spread over"); click("Monthly");
+    expect(screen.getByText(/Saving adds 300.00 to capacity/)).toBeTruthy();
   });
   it("allows choosing installments but omits their preview when capacity update is zero", () => {
     open(timed({ capUpdateValue: 0, cronInterval: { interval: 1, unit: "years" } }));
@@ -121,17 +122,17 @@ describe("pipe behavior editing", () => {
   it("previews retained capacity for blank and an update for explicit zero", () => {
     open(pipe({ rule: "instant_settlement", capacity: 10000 }));
     expect(screen.getByPlaceholderText("Keep capacity unchanged")).toBeTruthy();
-    expect(screen.getByText("After settlement: capacity stays at 100.00.")).toBeTruthy();
+    expect(screen.getByText("Settlement keeps capacity at 100.00.")).toBeTruthy();
     cap("0");
-    expect(screen.queryByText("After settlement: capacity stays at 100.00.")).toBeNull();
-    expect(screen.getByText("After settlement: capacity will become whatever funds are left plus 0.00.")).toBeTruthy();
+    expect(screen.queryByText("Settlement keeps capacity at 100.00.")).toBeNull();
+    expect(screen.getByText("Settlement subtracts spending after coverage from capacity.")).toBeTruthy();
   });
   it.each([
     { capUpdateValue: 2500, adjustment: "plus 25.00" },
     { capUpdateValue: -2500, adjustment: "minus 25.00" },
   ])("previews the signed settlement update ($adjustment)", ({ capUpdateValue, adjustment }) => {
     open(pipe({ rule: "instant_settlement", capacity: 10000, capUpdateValue }));
-    expect(screen.getByText(`After settlement: capacity will become whatever funds are left ${adjustment}.`)).toBeTruthy();
+    expect(screen.getByText(`New capacity equals current capacity minus spending after coverage, ${adjustment}.`)).toBeTruthy();
   });
   it("saves an Instant capacity update", async () => {
     open(pipe({ rule: "instant_settlement", capacity: 10000 })); cap("50"); await submit();
@@ -164,16 +165,48 @@ describe("pipe behavior editing", () => {
     open(timed()); expect(screen.queryByRole("button", { name: "Run now" })).toBeNull(); await submit();
     expect(h.update).not.toHaveBeenCalled(); expect(h.run).not.toHaveBeenCalled();
   });
-  it("shows accrued credit for a backdated schedule", () => {
-    open(timed()); const elapsed = computeElapsedIntervals(Date.UTC(2026, 0, 15, 12), 1, "months", Date.now());
-    expect(screen.getByText(`Saving adds ${(elapsed * 50).toFixed(2)} capacity for the ${elapsed} months since the starting date.`)).toBeTruthy();
+  it("defaults a new timed rule to today and previews the first update after 05:00 UTC", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 2, 15, 12));
+    open(); kind("Timed"); cap("100");
+    expect(screen.getByRole("button", { name: "Starting date" }).textContent).toContain("15 Mar 2026");
+    expect(screen.getByText(/Saving adds 100.00 to capacity/)).toBeTruthy();
   });
-  it("updates accrued credit when the capacity update changes", () => {
-    open(timed()); cap("100"); const elapsed = computeElapsedIntervals(Date.UTC(2026, 0, 15, 12), 1, "months", Date.now());
-    expect(screen.getByText(`Saving adds ${(elapsed * 100).toFixed(2)} capacity for the ${elapsed} months since the starting date.`)).toBeTruthy();
+  it("omits backdated credit when an overdue schedule is unchanged", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 3, 16, 12));
+    open(timed());
+    expect(screen.queryByText(/Saving adds/)).toBeNull();
+  });
+  it.each([
+    { hour: 4, credit: "200.00" },
+    { hour: 5, credit: "300.00" },
+  ])("counts only updates due at the 05:00 UTC cutoff (hour $hour)", ({ hour, credit }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 2, 15, hour));
+    open(timed());
+    cap("100");
+    expect(screen.getByText(text => text.includes(`Saving adds ${credit} to capacity`))).toBeTruthy();
+    click("Change Cap update sign, currently positive");
+    expect(screen.getByText(text => text.includes(`Saving reduces capacity by ${credit}`))).toBeTruthy();
+  });
+  it("explains an out-of-range backdated update and clears it after correction", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 2, 15, 5));
+    open(timed());
+    cap("1000000000");
+    expect(screen.getByRole("alert").textContent).toContain("outside the supported range");
+    expect(screen.getByRole("button", { name: "Submit" }).getAttribute("aria-disabled")).toBe("true");
+    cap("10");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/Saving adds 30.00 to capacity/)).toBeTruthy();
   });
   it("hides accrued-credit warnings when capacity update becomes zero", () => { open(timed()); cap("0"); expect(screen.queryByText(/Saving adds/)).toBeNull(); });
-  it("hides accrued-credit warnings for future starts", () => { open(timed({ cronNextDate: Date.UTC(2099, 0, 15, 12) })); expect(screen.queryByText(/Saving adds/)).toBeNull(); });
+  it("hides accrued-credit warnings for future starts", () => {
+    open(timed({ cronNextDate: Date.UTC(2099, 0, 15, 12) }));
+    cap("100");
+    expect(screen.queryByText(/Saving adds/)).toBeNull();
+  });
   it("reports save failures without closing", async () => {
     h.update.mockRejectedValueOnce(new Error("boom")); const close = vi.fn(); open(pipe({ rule: "instant_settlement" }), close); kind("Manual"); await submit();
     expect(h.alert.error).toHaveBeenCalledWith("boom"); expect(close).not.toHaveBeenCalled();

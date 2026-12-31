@@ -1,55 +1,60 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
-import { calculatePipeRulePatch, recalculatePipes } from "../../../domain/pipes";
+import { buildChildrenMap, computePipeTree, pipeFundingMode, reconcileFunding } from "../../../domain/pipes";
 import type { SettlementCause } from "../../../domain/events";
+import { recordReconciliation } from "../events/allocation";
 import { recordSettlementHistory } from "../events/settlement";
 import { applyContingencyCoverage } from "./contingency";
+import { loadAccountPipes } from "./snapshot";
+import { planSettlement } from "./settlementPlan";
+
+export function projectPipeCatalog(pipes: readonly Doc<"pipes">[]): Doc<"pipes">[] {
+  const totals = computePipeTree(pipes);
+  return pipes.map((pipe) => {
+    const balances = totals.get(pipe._id)!;
+    return {
+      ...pipe,
+      ...balances,
+      fundingMode: pipeFundingMode(pipe),
+      pendingFedAdjustment: balances.pendingFedAdjustment ?? 0,
+    };
+  });
+}
 
 export async function executePipeRule(
   ctx: MutationCtx,
   pipeId: Id<"pipes">,
   opts: {
-    now?: number;
+    now: number;
     pipe?: Doc<"pipes">;
-    capUpdateValue?: number;
     cause?: SettlementCause;
-  } = {},
+  },
 ) {
-  const { now = Date.now(), pipe: cachedPipe } = opts;
+  const { now, pipe: cachedPipe } = opts;
   const pipe = cachedPipe ?? (await ctx.db.get("pipes", pipeId));
   if (!pipe) throw new Error("Pipe not found");
 
   const cause = opts.cause ?? (pipe.rule === "spend_overflow" ? "spend_overflow" : undefined);
-  const coverage = cause ? await applyContingencyCoverage(ctx, pipe) : undefined;
-  const covered = coverage ? { ...pipe, spent: pipe.spent - coverage.amountCents } : pipe;
-  const patch = calculatePipeRulePatch(covered, { now, capUpdateValue: opts.capUpdateValue });
+  const contingency = cause ? await applyContingencyCoverage(ctx, pipe) : undefined;
+  const plan = planSettlement(pipe, contingency, { now });
+  const parent = plan.parentId ? await ctx.db.get("pipes", plan.parentId) : null;
+  const { patch, updatedParent, outcome } = plan.resolve(parent);
+  if (updatedParent) await ctx.db.patch("pipes", updatedParent._id, { fed: updatedParent.fed });
   await ctx.db.patch("pipes", pipeId, patch);
-  if (cause) await recordSettlementHistory(ctx, pipe, { ...pipe, ...patch }, cause, now, coverage);
-  return { after: { ...pipe, ...patch }, coverage };
+  if (cause) await recordSettlementHistory(ctx, outcome, cause, now);
 }
 
 // ── DB operations ──
 
 export async function recascadeTree(ctx: MutationCtx, userId: Id<"users">) {
-  const allPipes = await ctx.db
-    .query("pipes")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .collect();
-
-  if (allPipes.some((pipe) => pipe.deletionJobId)) {
-    throw new Error("Pipe is being deleted");
-  }
-
-  const updates = recalculatePipes(allPipes);
-  const currentFed = new Map(allPipes.map((pipe) => [pipe._id, pipe.fed]));
-
-  await Promise.all(
-    updates
-      .filter((update) => (currentFed.get(update._id) ?? 0) !== update.fed)
-      .map((update) =>
-        ctx.db.patch("pipes", update._id, { fed: update.fed }),
-      ),
-  );
+  const allPipes = await loadAccountPipes(ctx, userId);
+  const children = buildChildrenMap(allPipes);
+  const trees = allPipes.filter(pipe => !pipe.parentId).map(root => {
+    const tree = [root];
+    for (const pipe of tree) tree.push(...(children.get(pipe._id) ?? []));
+    return tree;
+  });
+  await reconcileTrees(ctx, trees, Date.now());
 }
 
 export async function resolveTopMostAncestor(
@@ -101,9 +106,11 @@ export async function collectChildSubtree(
 export async function reconcileAffectedPipeRoots(
   ctx: MutationCtx,
   affectedPipeIds: Iterable<Id<"pipes">>,
-  getPipe: (pipeId: Id<"pipes">) => Promise<Doc<"pipes"> | null> = (pipeId) =>
-    ctx.db.get("pipes", pipeId),
-): Promise<void> {
+  { getPipe, now = Date.now() }: {
+    getPipe?: (pipeId: Id<"pipes">) => Promise<Doc<"pipes"> | null>;
+    now?: number;
+  } = {},
+): Promise<boolean> {
   const rootCache = new Map<Id<"pipes">, Id<"pipes">>();
   const rootIds = new Set<Id<"pipes">>();
   for (const pipeId of new Set(affectedPipeIds)) {
@@ -119,18 +126,22 @@ export async function reconcileAffectedPipeRoots(
       return [root, ...(await collectChildSubtree(ctx, rootId))];
     }),
   );
+  return reconcileTrees(ctx, trees, now);
+}
+
+async function reconcileTrees(ctx: MutationCtx, trees: Doc<"pipes">[][], now: number) {
   if (trees.some((tree) => tree.some((pipe) => pipe.deletionJobId))) {
     throw new Error("Pipe is being deleted");
   }
 
-  await Promise.all(
-    trees.flatMap((tree) => {
-      const currentFed = new Map(tree.map((pipe) => [pipe._id, pipe.fed]));
-      return recalculatePipes(tree)
-        .filter((update) => (currentFed.get(update._id) ?? 0) !== update.fed)
-        .map((update) =>
-          ctx.db.patch("pipes", update._id, { fed: update.fed }),
-        );
-    }),
-  );
+  const results = await Promise.all(trees.map(async tree => {
+    const currentFed = new Map(tree.map(pipe => [pipe._id, pipe.fed]));
+    const { updates, movements } = reconcileFunding(tree);
+    await recordReconciliation(ctx, tree, movements, now);
+    await Promise.all(updates
+      .filter(update => (currentFed.get(update._id) ?? 0) !== update.fed)
+      .map(update => ctx.db.patch("pipes", update._id, { fed: update.fed })));
+    return movements.length > 0;
+  }));
+  return results.some(Boolean);
 }

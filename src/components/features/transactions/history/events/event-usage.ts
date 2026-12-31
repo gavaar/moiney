@@ -2,12 +2,11 @@ import type { Id } from "@convex/_generated/dataModel";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import { getFrequentlyUsedSourcePipeIds } from "@features/transactions/QuickTransactionModal/helpers";
 import { orderFeedsByTreeUsage } from "@features/pipes/FeedListScreen/feedOrdering";
-import { groupHistoryEvents, type HistoryEntry } from "./event-groups";
+import { projectHistoryEntries } from "./event-operations";
+import type { HistoryEntry } from "./event-types";
 
 function usageRoles(entries: readonly HistoryEntry[]) {
-  const operations = groupHistoryEvents(entries)
-    .flatMap(row => row.kind === "group" ? row.operations : row.kind === "operation" ? [row.operation] : []);
-  operations.sort((left, right) => right.occurredAt - left.occurredAt || right.createdAt - left.createdAt || right.id.localeCompare(left.id));
+  const { operations } = projectHistoryEntries(entries);
   return operations.map(operation => operation.type === "feed"
     ? { to: operation.pipeId }
     : operation.type === "third_party_transaction"

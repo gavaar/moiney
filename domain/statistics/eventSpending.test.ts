@@ -23,7 +23,7 @@ describe("monthly event reporting", () => {
       { id: "created", operationId: "created", userId: "user", pipeId: "source", occurredAt: 1000, type: "pipe_creation", name: "Source", icon: "wallet", pipeType: "pipe", ancestorIds: [] },
     ]);
     expect(result.summary).toEqual({ totalIncomeCents: 1000, grossSpendingCents: 300, refundCents: 50, spendingTransactionCount: 2, refundTransactionCount: 2, largestSpendingTransactionCents: 200, nextLargestSpendingCents: [100], largestSpendingTransactions: [{ title: "lunch", amountCents: 200 }, { title: "lunch", amountCents: 100 }] });
-    expect(result.pipeSpending).toEqual([{ pipeId: "source", netSpendingCents: 250 }]);
+    expect(result.pipeSpending).toEqual([{ pipeId: "source", netSpendingCents: 250, externallyPaidCents: 170 }]);
     expect(result.titleSpending).toEqual([{ title: "lunch", count: 4, netSpendingCents: 250 }]);
   });
 
@@ -38,7 +38,9 @@ describe("monthly event reporting", () => {
     expect(first.pipeSpending).toEqual([]);
     expect(first.titleSpending).toEqual([]);
     expect(mergeMonthlySpending(first.summary, second.summary)).toMatchObject({ grossSpendingCents: 1800, refundCents: 100, spendingTransactionCount: 2, refundTransactionCount: 1, largestSpendingTransactionCents: 900, nextLargestSpendingCents: [900] });
-    expect(mergePipeSpending(first.pipeSpending, second.pipeSpending)).toEqual([{ pipeId: "source", netSpendingCents: 1700 }]);
+    expect(mergePipeSpending(first.pipeSpending, second.pipeSpending)).toEqual([
+      { pipeId: "source", netSpendingCents: 1700, externallyPaidCents: 900 },
+    ]);
     expect(mostRepeatedTransaction(mergeTitleSpending(first.titleSpending, second.titleSpending))).toEqual({ title: "coffee", count: 3, netSpendingCents: 1700 });
   });
 });

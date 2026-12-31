@@ -97,7 +97,9 @@ decisions.
 - Application code uses `src/components/ui/Input/Input.tsx`, not its variant
   components directly. Preserve the dispatcher contract unless an approved
   refactor replaces it.
-- `Popover` uses a native modal for menus. Input choices share the virtualized
+- `Popover` uses a native modal and scrolls its content by default. A virtualized
+  list inside a popover owns scrolling and sets `scrollable={false}` on the popover.
+  Input choices share the virtualized
   `OptionList` and accessible `OptionRow` primitives; input variants own their
   selection policy and content. `OptionRow` owns standard selected-row
   presentation. Select keeps its modal picker. Collapsible-select overlays its
@@ -186,12 +188,17 @@ including after clearing the form. Contextual Add child shows feeds disabled,
 preselects a changeable owner, and retains that restriction after owner changes.
 Without a feed, inner choices are disabled and their section explains why. Root
 creation has one page; inner forms have type, rule explanation, owner, icon, name,
-priority, and capacity on the first page, with behavior-specific settings,
+priority, capacity, and funding mode on the first page, with behavior-specific settings,
 contingency, and description on the second. Selection collapses
 the picker without advancing. Existing inner editors start on the second page; rule
 shortcuts start on the collapsed type overview with a read-only owner and no feed
-choices. Parents and roots have details-only editors. Accounting constraints are
-owned by [Accounting](domain/accounting.md).
+choices. Parents and roots have details-only editors. All inner pipes, including
+parents, can edit priority and [funding mode](domain/accounting.md#funding-mode)
+independently of settlement. Roots have neither control. When enabling or editing
+automatic funding would move money, a non-blocking preview shows the estimated
+change near Submit. It uses the proposed settings and current catalog balances.
+For loans the funding control explains manual borrowing and the risk of
+automatically drawing credit again after repayment.
 
 Mode, step, and type changes preserve session drafts; only the active type is
 validated and submitted. Explicit local edits, including inactive type options,
@@ -201,14 +208,36 @@ draft edits too. Run now cannot discard those drafts; when the active type has
 nothing to save, guidance directs the user to the edited type or Reset changes.
 Restored contingency must be eligible under the current owner; owner changes clear
 an invalid donor with an explanation. Creating the first child adds a third page
-for non-dismissible warnings about the owner's intermediate-pipe transition and
-accounting resets. Its “I understand” checkbox must be checked before submitting
+for non-dismissible warnings about [how becoming a parent affects balances](domain/accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending),
+settlement, funding mode, available actions, and any lost contingency coverage.
+Its “I understand” checkbox must be checked before submitting
 from any page. Acknowledgement survives step/mode navigation and unrelated edits,
 but resets when the owner or warnings change, on Clear, and on reopening. Owners
 with children, root creation, and editing do not show this warning page.
 New pipe drafts default to the selected type's icon until the user chooses a
 custom icon. Type changes preserve custom selections and existing pipes' saved
 icons; clearing the creation form restores automatic defaults.
+
+## Manual Funding Allocation
+
+Pipe options opens [Allocate funding](domain/accounting.md#manual-allocation)
+within the selected tree. A root starts as the source. An inner pipe starts as
+the destination with its owner as the source. Users can change either endpoint
+or swap them. Only the amount and two distinct pipes are required.
+
+The preview shows each endpoint's own funding, its target or borrowing limit
+when set, and the subtree total when it differs from own funding.
+If automatic funding reverses some or all of a repayment, the redistribution
+warning shows how much debt will remain.
+One acknowledgement covers all warnings about available
+funding, capacity and automatic redistribution. Changing the requested move
+or its projected consequences resets that acknowledgement. Editing the
+optional description leaves it intact.
+
+Parents also offer [Distribute available funding](domain/accounting.md#one-time-distribution).
+The preview shows the parent's available and remaining amounts and each
+proposed movement. Confirmation applies that sequence once. A changed plan
+requires another review.
 
 ## Organization And Naming
 

@@ -42,8 +42,7 @@ export const contributeToBoiler = mutation({
   returns: v.boolean(),
   handler: async (ctx, args) => {
     const userId = await requireAuth(ctx);
-    const contribution = await contributeToBoilerOperation(ctx, userId, args, Date.now());
-    return contribution !== null;
+    return await contributeToBoilerOperation(ctx, userId, args, Date.now());
   },
 });
 
@@ -87,7 +86,7 @@ export const remove = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const userId = await requireAuth(ctx);
-    await deleteEventFinancialOperation(ctx, userId, args.operationId);
+    await deleteEventFinancialOperation(ctx, userId, args.operationId, Date.now());
     await ctx.scheduler.runAfter(0, internal.financialOperations.deleteCorrectionsBatch, args);
     return null;
   },

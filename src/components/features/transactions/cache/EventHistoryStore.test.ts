@@ -17,6 +17,73 @@ function storage(): EventHistoryStorage & { values: Map<string, string> } {
 }
 
 describe("event History snapshots", () => {
+  it("hydrates later automatic movements without the first pair and rejects corrupt group identity", async () => {
+    const disk = storage();
+    const store = new EventHistoryStore("alice", disk);
+    const incoming: HistoryEntry = {
+      id: "incoming" as Id<"events">,
+      operationId: "outgoing" as Id<"events">,
+      type: "automatic_allocation",
+      sequence: 1,
+      reconciliationId: "first" as Id<"events">,
+      pipeId: "trip" as Id<"pipes">,
+      name: "Trip",
+      icon: "airplane",
+      amountCents: 1500,
+      targetPipeId: "home" as Id<"pipes">,
+      targetName: "Home",
+      targetIcon: "home",
+      createdAt: 10,
+      occurredAt: 10,
+    };
+    await store.mergeHead([incoming], false, 1);
+    const hydrated = new EventHistoryStore("alice", disk);
+    await hydrated.hydrate();
+    expect(hydrated.read().entries).toEqual([incoming]);
+    const valid = disk.values.get("event-history:alice")!;
+    for (const patch of [{ sequence: 0 }, { sequence: "1" }, { reconciliationId: null }, { reconciliationId: "outgoing" }]) {
+      const corrupted = JSON.parse(valid);
+      Object.assign(corrupted.entries[0].entry, patch);
+      disk.values.set("event-history:alice", JSON.stringify(corrupted));
+      const malformed = new EventHistoryStore("alice", disk);
+      await malformed.hydrate();
+      expect(malformed.read().complete).toBe(false);
+    }
+  });
+
+  it("hydrates a lone incoming allocation and rejects invalid direction or snapshots", async () => {
+    const disk = storage();
+    const store = new EventHistoryStore("alice", disk);
+    const incoming: HistoryEntry = {
+      id: "incoming" as Id<"events">,
+      operationId: "outgoing" as Id<"events">,
+      type: "allocation",
+      pipeId: "trip" as Id<"pipes">,
+      name: "Trip",
+      icon: "airplane",
+      amountCents: 1500,
+      targetPipeId: "home" as Id<"pipes">,
+      targetName: "Home",
+      targetIcon: "home",
+      createdAt: 10,
+      occurredAt: 10,
+      description: "Summer",
+    };
+    await store.mergeHead([incoming], false, 1);
+    const hydrated = new EventHistoryStore("alice", disk);
+    await hydrated.hydrate();
+    expect(hydrated.read().entries).toEqual([incoming]);
+    const valid = disk.values.get("event-history:alice")!;
+    for (const patch of [{ amountCents: -1500 }, { targetName: 1 }, { description: false }]) {
+      const corrupted = JSON.parse(valid);
+      Object.assign(corrupted.entries[0].entry, patch);
+      disk.values.set("event-history:alice", JSON.stringify(corrupted));
+      const malformed = new EventHistoryStore("alice", disk);
+      await malformed.hydrate();
+      expect(malformed.read().complete).toBe(false);
+    }
+  });
+
   it.each(["manual", "self_destruct"] as const)("hydrates %s coverage perspectives and rejects malformed coverage", async cause => {
     const disk = storage();
     const store = new EventHistoryStore("alice", disk);
@@ -64,6 +131,47 @@ describe("event History snapshots", () => {
     await malformed.hydrate();
     expect(malformed.read().complete).toBe(false);
   });
+  it("hydrates signed parent transfers and discards malformed transfer snapshots", async () => {
+    const disk = storage();
+    const store = new EventHistoryStore("alice", disk);
+    const parentTransfer = { pipeId: "parent" as Id<"pipes">, name: "Main", icon: "wallet", amountCents: -500 };
+    const settlement = {
+      id: "settled" as Id<"events">,
+      operationId: "settled" as Id<"events">,
+      pipeId: "source" as Id<"pipes">,
+      occurredAt: 1,
+      createdAt: 1,
+      type: "settlement",
+      name: "Coffee",
+      icon: "cafe",
+      cause: "cron",
+      before: { capacity: 1000, fed: 1000, spent: 1500, pendingFedAdjustment: 0 },
+      after: { capacity: 1000, fed: 0, spent: 0, pendingFedAdjustment: 0 },
+      parentTransfer,
+    } as const;
+    await store.mergeHead([settlement], false, 1);
+    const next = new EventHistoryStore("alice", disk);
+    await next.hydrate();
+    expect(next.read()).toMatchObject({ entries: [settlement], complete: true });
+    const key = "event-history:alice";
+    const serialized = JSON.parse(disk.values.get(key)!);
+    for (const invalid of [
+      { amountCents: "-500" },
+      { pipeId: 42 },
+      { name: null },
+      { icon: 4 },
+      { amountCents: 0 },
+      { amountCents: 0.5 },
+      { pipeId: "" },
+    ]) {
+      serialized.entries[0].entry.parentTransfer = { ...parentTransfer, ...invalid };
+      disk.values.set(key, JSON.stringify(serialized));
+      const malformed = new EventHistoryStore("alice", disk);
+      await malformed.hydrate();
+      expect(malformed.read().complete).toBe(false);
+    }
+  });
+
   it("hydrates settlement snapshots and rejects malformed settlement balances", async () => {
     const disk = storage();
     const store = new EventHistoryStore("alice", disk);

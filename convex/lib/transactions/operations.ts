@@ -4,11 +4,12 @@ import type { MutationCtx } from "../../_generated/server";
 import {
   canonicalizeTransactionTitle,
   deriveTransactionKind,
+  planExpenseCreation,
   planTransactionDeletion,
   planTransactionEdit,
   transactionAccountingEffects,
   transactionStructureFromRoles,
-  type TransactionEditPlan,
+  type TransactionAccountingPlan,
   type TransactionStructure,
 } from "../../../domain/transactions";
 import {
@@ -65,9 +66,11 @@ function createCachedPipeReader(ctx: MutationCtx) {
 
 async function applyTransactionAccountingPlan(
   ctx: MutationCtx,
-  plan: TransactionEditPlan<Id<"pipes">>,
+  plan: TransactionAccountingPlan<Id<"pipes">>,
   getPipe: ReturnType<typeof createCachedPipeReader>,
+  now: number,
 ) {
+  const spendingChanges: { updated: Doc<"pipes">; spentDelta: number }[] = [];
   for (const delta of plan.deltas) {
     const pipe = await getPipe(delta.pipeId);
     if (!pipe) throw new Error("Pipe not found");
@@ -88,25 +91,23 @@ async function applyTransactionAccountingPlan(
         (pipe.contributedFed ?? 0) + delta.contributedFedDelta;
     }
     await ctx.db.patch("pipes", delta.pipeId, patch);
-  }
-  // Rules may now mutate a contingency donor that also participates in this plan.
-  // Commit every net transaction delta first, then read current balances for rules.
-  for (const delta of plan.deltas) {
-    if (delta.spentDelta === 0) continue;
-    const pipe = await ctx.db.get("pipes", delta.pipeId);
-    if (!pipe) throw new Error("Pipe not found");
-    if (
-      shouldTriggerPipeRule(
-        pipe.rule,
-        delta.spentDelta,
-        pipe.spent,
-        pipe.capacity,
-      )
-    ) {
-      await executePipeRule(ctx, delta.pipeId, { pipe });
+    if (delta.spentDelta !== 0) {
+      spendingChanges.push({ updated: { ...pipe, ...patch }, spentDelta: delta.spentDelta });
     }
   }
-  await reconcileAffectedPipeRoots(ctx, plan.affectedPipeIds, getPipe);
+
+  // Apply every net delta before checking rules. Once a rule runs, it may
+  // have changed a later pipe's spending through contingency coverage.
+  let ruleExecuted = false;
+  for (const { updated, spentDelta } of spendingChanges) {
+    const pipe = ruleExecuted ? await ctx.db.get("pipes", updated._id) : updated;
+    if (!pipe) throw new Error("Pipe not found");
+    if (shouldTriggerPipeRule(pipe.rule, spentDelta, pipe.spent, pipe.capacity)) {
+      await executePipeRule(ctx, pipe._id, { pipe, now });
+      ruleExecuted = true;
+    }
+  }
+  await reconcileAffectedPipeRoots(ctx, plan.affectedPipeIds, { getPipe, now });
 }
 
 async function assertPipeTreesNotFrozen(
@@ -145,7 +146,8 @@ export async function correctBoilerCurrentFedOperation(
   userId: Id<"users">,
   pipeId: Id<"pipes">,
   currentFed: number,
-): Promise<void> {
+  now: number,
+): Promise<boolean> {
   const pipe = await ctx.db.get("pipes", pipeId);
   if (
     !pipe ||
@@ -160,7 +162,7 @@ export async function correctBoilerCurrentFedOperation(
   await ctx.db.patch("pipes", pipeId, {
     fed: await localFedForAggregate(ctx, pipeId, currentFed),
   });
-  await reconcileAffectedPipeRoots(ctx, [pipeId]);
+  return reconcileAffectedPipeRoots(ctx, [pipeId], { now });
 }
 
 export async function createTransactionOperation(
@@ -199,6 +201,7 @@ export async function createTransactionOperation(
     if (command.requireBoiler && destPipe.sourceType !== "boiler") {
       throw new ConvexError({ code: "BOILER_NOT_FOUND" });
     }
+    if (destPipe.parentId) throw new ConvexError({ code: "FEED_DESTINATION_NOT_ROOT" });
 
     const { to } = transactionAccountingEffects({ to: command.to }, value);
     const fed =
@@ -215,16 +218,6 @@ export async function createTransactionOperation(
         ? { contributedFed: (destPipe.contributedFed ?? 0) + value }
         : {}),
     });
-    if (
-      shouldTriggerPipeRule(
-        destPipe.rule,
-        to.spentDelta,
-        destPipe.spent + to.spentDelta,
-        destPipe.capacity,
-      )
-    ) {
-      await executePipeRule(ctx, command.to);
-    }
 
     const operationId = await insertFinancialOperation(ctx, {
       userId,
@@ -239,7 +232,7 @@ export async function createTransactionOperation(
       title,
       now,
     });
-    await reconcileAffectedPipeRoots(ctx, [command.to], getPipe);
+    await reconcileAffectedPipeRoots(ctx, [command.to], { getPipe, now });
     return operationId;
   }
 
@@ -252,6 +245,7 @@ export async function createTransactionOperation(
     throw new ConvexError({ code: "TRANSACTION_PIPE_NOT_FOUND" });
   }
 
+  let structure: TransactionStructure<Id<"pipes">>;
   if (command.paidFrom) {
     const paidFromPipe = await getPipe(command.paidFrom);
     if (!paidFromPipe) throw new Error("Paid from pipe not found");
@@ -289,52 +283,8 @@ export async function createTransactionOperation(
       }
     }
 
-    const { from, paidFrom } = transactionAccountingEffects(
-      { from: pipeId, paidFrom: command.paidFrom },
-      value,
-    );
-    const newSpent = pipe.spent + from.spentDelta;
-    await ctx.db.patch("pipes", pipeId, {
-      spent: newSpent,
-      pendingFedAdjustment:
-        (pipe.pendingFedAdjustment ?? 0) + from.fedDelta,
-    });
-    await ctx.db.patch("pipes", command.paidFrom, {
-      fed: paidFromPipe.fed + paidFrom.fedDelta,
-    });
-    if (
-      shouldTriggerPipeRule(
-        pipe.rule,
-        from.spentDelta,
-        newSpent,
-        pipe.capacity,
-      )
-    ) {
-      await executePipeRule(ctx, pipeId);
-    }
-    await reconcileAffectedPipeRoots(
-      ctx,
-      [pipeId, command.paidFrom],
-      getPipe,
-    );
-
-    const operationId = await insertFinancialOperation(ctx, {
-      userId,
-      occurredAt: command.date,
-      title,
-      value,
-      structure: { type: "payByTransfer", from: pipeId, paidFrom: command.paidFrom },
-    });
-    await updateOrCreateTitleUsage(ctx, {
-      pipeId,
-      userId,
-      title,
-      now,
-    });
-    return operationId;
-  }
-
-  if (command.to) {
+    structure = { type: "payByTransfer", from: pipeId, paidFrom: command.paidFrom };
+  } else if (command.to) {
     if (pipeId === command.to) throw new Error("Cannot transfer to self");
 
     const destPipe = await getPipe(command.to);
@@ -377,17 +327,8 @@ export async function createTransactionOperation(
         }
         : {}),
     });
-    if (
-      shouldTriggerPipeRule(
-        pipe.rule,
-        from.spentDelta,
-        pipe.spent,
-        pipe.capacity,
-      )
-    ) {
-      await executePipeRule(ctx, pipeId);
-    }
-    await reconcileAffectedPipeRoots(ctx, [pipeId, command.to], getPipe);
+    await reconcileAffectedPipeRoots(ctx, [pipeId, command.to], { getPipe, now });
+    structure = { type: "transfer", from: pipeId, to: command.to };
   } else {
     const sourceChildren = await ctx.db
       .query("pipes")
@@ -397,20 +338,11 @@ export async function createTransactionOperation(
       throw new ConvexError({ code: "SOURCE_HAS_CHILDREN" });
     }
 
-    const { from } = transactionAccountingEffects({ from: pipeId }, value);
-    const newSpent = pipe.spent + from.spentDelta;
-    await ctx.db.patch("pipes", pipeId, { spent: newSpent });
-    if (
-      shouldTriggerPipeRule(
-        pipe.rule,
-        from.spentDelta,
-        newSpent,
-        pipe.capacity,
-      )
-    ) {
-      await executePipeRule(ctx, pipeId);
-    }
-    await reconcileAffectedPipeRoots(ctx, [pipeId], getPipe);
+    structure = { type: "expense", from: pipeId };
+  }
+
+  if (structure.type !== "transfer") {
+    await applyTransactionAccountingPlan(ctx, planExpenseCreation(structure, value), getPipe, now);
   }
 
   const operationId = await insertFinancialOperation(ctx, {
@@ -418,9 +350,7 @@ export async function createTransactionOperation(
     occurredAt: command.date,
     title,
     value,
-    structure: command.to
-      ? { type: "transfer", from: pipeId, to: command.to }
-      : { type: "expense", from: pipeId },
+    structure,
   });
   await updateOrCreateTitleUsage(ctx, {
     pipeId,
@@ -436,13 +366,12 @@ export async function contributeToBoilerOperation(
   userId: Id<"users">,
   command: { pipeId: Id<"pipes">; title: string; value: number; date: number; currentFed?: number },
   now: number,
-): Promise<Id<"events"> | null> {
+): Promise<boolean> {
   if (command.value === 0) {
     if (command.currentFed === undefined) throw new ConvexError({ code: "BOILER_UPDATE_EMPTY" });
-    await correctBoilerCurrentFedOperation(ctx, userId, command.pipeId, command.currentFed);
-    return null;
+    return correctBoilerCurrentFedOperation(ctx, userId, command.pipeId, command.currentFed, now);
   }
-  return createTransactionOperation(ctx, userId, {
+  await createTransactionOperation(ctx, userId, {
     title: command.title,
     value: command.value,
     date: command.date,
@@ -450,6 +379,7 @@ export async function contributeToBoilerOperation(
     requireBoiler: true,
     currentFedOverride: command.currentFed,
   }, now);
+  return true;
 }
 
 export async function editEventFinancialOperation(
@@ -662,7 +592,7 @@ async function editFinancialSnapshot(
       command.value,
       { invalidPreviousPipeIds, applyReplacementEffects: command.applyReplacementEffects },
     );
-    if (editPlan.affectedPipeIds.length > 0) await applyTransactionAccountingPlan(ctx, editPlan, getPipe);
+    if (editPlan.affectedPipeIds.length > 0) await applyTransactionAccountingPlan(ctx, editPlan, getPipe, now);
   }
 
   const hasCorrection =
@@ -714,13 +644,12 @@ async function editFinancialSnapshot(
 
 }
 
-export async function deleteEventFinancialOperation(ctx: MutationCtx, userId: Id<"users">, operationId: Id<"events">): Promise<void> {
+export async function deleteEventFinancialOperation(ctx: MutationCtx, userId: Id<"users">, operationId: Id<"events">, now: number): Promise<void> {
   const transaction = await readFinancialSnapshot(ctx, userId, operationId);
-  await deleteFinancialSnapshot(ctx, userId, transaction);
+  await deleteFinancialSnapshot(ctx, userId, transaction, now);
 }
 
-async function deleteFinancialSnapshot(ctx: MutationCtx, userId: Id<"users">, transaction: FinancialSnapshot): Promise<void> {
-
+async function deleteFinancialSnapshot(ctx: MutationCtx, userId: Id<"users">, transaction: FinancialSnapshot, now: number): Promise<void> {
   const getPipe = createCachedPipeReader(ctx);
   const pipeIds = [
     ...new Set([
@@ -744,6 +673,7 @@ async function deleteFinancialSnapshot(ctx: MutationCtx, userId: Id<"users">, tr
       ctx,
       planTransactionDeletion(structure, transaction.value),
       getPipe,
+      now,
     );
   } else {
     const survivingOwnedPipes = pipes.filter(

@@ -13,14 +13,22 @@ import type { Doc } from "./_generated/dataModel";
 import { internalMutation, query, type MutationCtx } from "./_generated/server";
 import { paginationOptsValidator } from "convex/server";
 import { requireAuth } from "./lib/auth";
-import { MAX_PIPES_PER_USER } from "./lib/constants";
+import { monthlyCaptureWindow } from "../domain/scheduling";
+import { capturedMonth } from "./lib/monthlyCapture";
+import { loadAccountPipes } from "./lib/pipes/snapshot";
+import { projectPipeCatalog } from "./lib/pipes";
 import { summarizeMonthlyEventSpending } from "../domain/statistics/eventSpending";
+import { monthlyFundingEntries } from "../domain/statistics/monthlyFunding";
 import { historyEventFromDocument } from "./lib/events/persistence";
 
 const USER_PAGE_SIZE = 50;
 const REPORT_PAGE_SIZE = 100;
 const MAX_MONTHLY_REPORTS = 24;
-const pipeSpendingValidator = v.object({ pipeId: v.string(), netSpendingCents: v.number() });
+const pipeSpendingValidator = v.object({
+  pipeId: v.string(),
+  netSpendingCents: v.number(),
+  externallyPaidCents: v.optional(v.number()),
+});
 const titleSpendingValidator = v.object({ title: v.string(), count: v.number(), netSpendingCents: v.number() });
 const largestSpendingTransactionValidator = v.object({ title: v.string(), amountCents: v.number() });
 const offenderValidator = v.object({
@@ -97,7 +105,12 @@ export const listMine = query({
 export const eventMonthPage = query({
   args: { periodStart: v.number(), paginationOpts: paginationOptsValidator },
   returns: v.object({
-    page: v.array(v.object({ summary: summaryValidator, pipeSpending: v.array(pipeSpendingValidator), titleSpending: v.array(titleSpendingValidator) })),
+    page: v.array(v.object({
+      summary: summaryValidator,
+      pipeSpending: v.array(pipeSpendingValidator),
+      titleSpending: v.array(titleSpendingValidator),
+      funding: v.array(v.object({ pipeId: v.string(), targetPipeId: v.optional(v.string()), amountCents: v.number() })),
+    })),
     isDone: v.boolean(),
     continueCursor: v.string(),
   }),
@@ -112,8 +125,9 @@ export const eventMonthPage = query({
     const events = await ctx.db.query("events")
       .withIndex("by_userId_occurredAt", q => q.eq("userId", userId).gte("occurredAt", args.periodStart).lt("occurredAt", end))
       .paginate(args.paginationOpts);
+    const entries = events.page.map(historyEventFromDocument);
     return {
-      page: [summarizeMonthlyEventSpending(events.page.map(historyEventFromDocument))],
+      page: [{ ...summarizeMonthlyEventSpending(entries), funding: monthlyFundingEntries(entries) }],
       isDone: events.isDone,
       continueCursor: events.continueCursor,
     };
@@ -138,35 +152,26 @@ export const getMine = query({
       throw new Error("Invalid period start");
     }
 
-    const stat = await ctx.db
-      .query("monthlySpendingStats")
-      .withIndex("by_userId_periodStart", (q) =>
-        q.eq("userId", userId).eq("periodStart", args.periodStart),
-      )
-      .unique();
+    const stat = await capturedMonth(ctx, userId, args.periodStart);
     return stat ? toPublicStat(stat) : null;
   },
 });
 
-function previousUtcMonth(now: number) {
-  const date = new Date(now);
-  const periodEnd = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-  return {
-    periodStart: Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1),
-    periodEnd,
-  };
-}
-
 export const capturePreviousMonth = internalMutation({
   args: {
     now: v.optional(v.number()),
+    runRules: v.optional(v.boolean()),
     cursor: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args): Promise<null> => {
     const now = args.now ?? Date.now();
-    const { periodStart, periodEnd } = previousUtcMonth(now);
-    const users = await ctx.db.query("users").paginate({
+    const { periodStart, periodEnd, cutoff } = monthlyCaptureWindow(now);
+    const accounts = ctx.db.query("users");
+    const eligible = args.runRules
+      ? accounts.withIndex("by_creation_time", q => q.lte("_creationTime", cutoff))
+      : accounts;
+    const users = await eligible.paginate({
       numItems: USER_PAGE_SIZE,
       cursor: args.cursor ?? null,
     });
@@ -174,7 +179,7 @@ export const capturePreviousMonth = internalMutation({
     await Promise.all(
       users.page.map((user) =>
         ctx.scheduler.runAfter(0, internal.monthlySpendingStats.captureUserEventMonth,
-          { userId: user._id, periodStart, periodEnd }),
+          { userId: user._id, periodStart, periodEnd, rulesNow: args.runRules ? now : undefined }),
       ),
     );
 
@@ -182,7 +187,7 @@ export const capturePreviousMonth = internalMutation({
       await ctx.scheduler.runAfter(
         0,
         internal.monthlySpendingStats.capturePreviousMonth,
-        { now, cursor: users.continueCursor },
+        { now, cursor: users.continueCursor, runRules: args.runRules },
       );
     }
 
@@ -191,6 +196,7 @@ export const capturePreviousMonth = internalMutation({
 });
 
 const captureArgs = {
+  rulesNow: v.optional(v.number()),
   userId: v.id("users"),
   periodStart: v.number(),
   periodEnd: v.number(),
@@ -207,13 +213,18 @@ export const captureUserEventMonth = internalMutation({
   handler: captureMonth,
 });
 
+// Enqueue only after the immutable report exists. Standalone captures never run rules.
+async function finishCapture(ctx: MutationCtx, { userId, rulesNow }: CaptureArgs): Promise<null> {
+  if (rulesNow !== undefined) {
+    await ctx.scheduler.runAfter(0, internal.pipes.runAccountRules, { userId, now: rulesNow });
+  }
+  return null;
+}
+
 async function captureMonth(ctx: MutationCtx, args: CaptureArgs): Promise<null> {
   // A different capture chain can finish while this paginated job is pending.
-  const existing = await ctx.db
-    .query("monthlySpendingStats")
-    .withIndex("by_userId_periodStart", q => q.eq("userId", args.userId).eq("periodStart", args.periodStart))
-    .unique();
-  if (existing) return null;
+  const existing = await capturedMonth(ctx, args.userId, args.periodStart);
+  if (existing) return finishCapture(ctx, args);
 
   const page = await ctx.db.query("events")
     .withIndex("by_userId_occurredAt", q => q.eq("userId", args.userId)
@@ -240,6 +251,7 @@ async function captureMonth(ctx: MutationCtx, args: CaptureArgs): Promise<null> 
       periodStart: args.periodStart,
       periodEnd: args.periodEnd,
       cursor: page.continueCursor,
+      rulesNow: args.rulesNow,
       summary,
       pipeSpending,
       titleSpending,
@@ -247,12 +259,8 @@ async function captureMonth(ctx: MutationCtx, args: CaptureArgs): Promise<null> 
     return null;
   }
 
-  const pipes = await ctx.db
-    .query("pipes")
-    .withIndex("by_userId", q => q.eq("userId", args.userId))
-    .take(MAX_PIPES_PER_USER + 1);
-  if (pipes.length > MAX_PIPES_PER_USER) throw new Error("Pipe limit exceeded");
-  const feedSnapshot = summarizeRootFeedSnapshot(pipes);
+  const pipes = await loadAccountPipes(ctx, args.userId);
+  const feedSnapshot = summarizeRootFeedSnapshot(projectPipeCatalog(pipes));
 
   await ctx.db.insert("monthlySpendingStats", {
     userId: args.userId,
@@ -264,5 +272,5 @@ async function captureMonth(ctx: MutationCtx, args: CaptureArgs): Promise<null> 
       id: pipe._id, parentId: pipe.parentId, name: pipe.name, capacity: pipe.capacity,
     })), pipeSpending),
   });
-  return null;
+  return finishCapture(ctx, args);
 }

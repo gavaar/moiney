@@ -2,14 +2,20 @@ import { Text, View } from "react-native";
 import { formBuilder, type FormRow } from "@ui/Form";
 import { formatAmount } from "@/lib/format";
 import { formatMoneyInput } from "@domain/money";
-import { computeElapsedIntervals } from "@domain/scheduling";
 import { UNIT_OPTIONS } from "./config";
-import { formatCapCredit, getPacingOptions, shouldShowCapWarning, unitPlural } from "./helpers";
+import { getPacingOptions, unitPlural } from "./helpers";
 import { ruleDraftValues, validateCap, validateInterval, validateDeletionDate, type RuleDraft } from "./rule-draft";
 
+function capacityDescription(capacity: number, update: number | undefined) {
+  if (update == null) return `Settlement keeps capacity at ${formatAmount(capacity)}.`;
+  if (update === 0) return "Settlement subtracts spending after coverage from capacity.";
+  const adjustment = update > 0 ? "plus" : "minus";
+  return `New capacity equals current capacity minus spending after coverage, ${adjustment} ${formatAmount(Math.abs(update))}.`;
+}
+
 /** Rule-specific fields only; the pipe type selector owns rule selection. */
-export function buildRuleRows(draft: RuleDraft, { capacity, disabled, now }: {
-  capacity: number; disabled?: boolean; now: number;
+export function buildRuleRows(draft: RuleDraft, { capacity, capacityChange, disabled, now }: {
+  capacity: number; capacityChange: number; disabled?: boolean; now: number;
 }): readonly FormRow<Omit<RuleDraft, "selectedRule">>[] {
   const { selectedRule, capNumber, effectiveCron } = ruleDraftValues(draft);
   const { row, input } = formBuilder<Omit<RuleDraft, "selectedRule">>({ defaults: { disabled } });
@@ -17,7 +23,6 @@ export function buildRuleRows(draft: RuleDraft, { capacity, disabled, now }: {
   const settlementUpdate = selectedRule === "cron" ? effectiveCron.capUpdateValue : capNumber;
   const unitOpts = UNIT_OPTIONS.find(option => option.id === draft.unit)?.id ?? "months";
   const pacingOptions = getPacingOptions(unitOpts);
-  const elapsed = computeElapsedIntervals(draft.starting.getTime(), effectiveCron.interval, effectiveCron.unit, now);
 
   const { deletionDate, capValue, interval, unit, pacing, starting } = {
     deletionDate: input("deletionDate",
@@ -28,7 +33,7 @@ export function buildRuleRows(draft: RuleDraft, { capacity, disabled, now }: {
         validator: value => validateDeletionDate(value, now),
       },
       {
-        description: `Settles and deletes automatically on or after this date.
+        description: `Deletes automatically on or after this date.
 Usually runs at 05:00 UTC.`,
       },
     ),
@@ -41,8 +46,7 @@ Usually runs at 05:00 UTC.`,
         validator: validateCap,
       },
       {
-        description: settlementUpdate == null ? `After settlement: capacity stays at ${formatAmount(capacity)}.`
-          : `After settlement: capacity will become whatever funds are left ${settlementUpdate >= 0 ? 'plus ' + formatAmount(settlementUpdate) : 'minus ' + formatAmount(-settlementUpdate)}.`,
+        description: capacityDescription(capacity, settlementUpdate),
       },
     ),
     interval: input("interval", { type: "number", label: "Interval", min: 1, step: 1, validator: validateInterval }),
@@ -69,10 +73,12 @@ Usually runs at 05:00 UTC.`,
       { type: "date", label: "Starting date" },
       {
         grow: 2,
-        description: shouldShowCapWarning({ isCron: true, capNumber: effectiveCron.capUpdateValue, elapsedIntervals: elapsed })
+        description: capacityChange !== 0
           ? <View className="bg-warning/10 border border-warning rounded-lg p-3">
               <Text className="text-warning text-sm">
-                Saving adds {formatCapCredit(elapsed, effectiveCron.capUpdateValue)} capacity for the {elapsed} {unitPlural(elapsed, effectiveCron.unit)} since the starting date.
+                {capacityChange > 0
+                  ? `Saving adds ${formatAmount(capacityChange)} to capacity`
+                  : `Saving reduces capacity by ${formatAmount(-capacityChange)}`} for scheduled updates already due.
               </Text>
             </View>
           : undefined,

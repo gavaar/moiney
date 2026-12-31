@@ -1,4 +1,5 @@
 import { isKnownHistoryEventType, recognizedHistoryEntries, type HistoryEntry } from "../history/events/event-types";
+import { isValidAllocationPerspective, isValidSettlementParentTransfer } from "@domain/events";
 import { validateTransactionAmount } from "@domain/money/money";
 
 export type EventHistorySnapshot = { entries: HistoryEntry[]; complete: boolean; hasMore: boolean; updatedAt: number; generation: number };
@@ -108,20 +109,46 @@ function finite(value: unknown): value is number { return typeof value === "numb
 function isSettlementBalance(value: unknown) {
   return isRecord(value) && [value.capacity, value.fed, value.spent, value.pendingFedAdjustment].every(Number.isSafeInteger);
 }
+function isCachedParentTransfer(value: unknown) {
+  if (!isRecord(value)) return false;
+  const { amountCents, pipeId, name, icon } = value;
+  if (typeof amountCents !== "number" || typeof pipeId !== "string" ||
+      typeof name !== "string" || typeof icon !== "string") return false;
+
+  return isValidSettlementParentTransfer({ amountCents, pipeId, name, icon });
+}
 function isSettlementCoverage(value: unknown) {
   return isRecord(value) && Number.isSafeInteger(value.amountCents) && typeof value.amountCents === "number" && value.amountCents > 0 &&
     typeof value.pipeId === "string" && value.pipeId.length > 0 && typeof value.name === "string" && typeof value.icon === "string" &&
     isSettlementBalance(value.before) && isSettlementBalance(value.after);
 }
+function isCachedAllocation(entry: Record<string, unknown>) {
+  const { id, operationId, pipeId, targetPipeId, amountCents, name, icon, targetName, targetIcon, description } = entry;
+  if (typeof id !== "string" || typeof operationId !== "string" || typeof pipeId !== "string" ||
+      typeof targetPipeId !== "string" || typeof amountCents !== "number" ||
+      typeof name !== "string" || typeof icon !== "string" || typeof targetName !== "string" || typeof targetIcon !== "string" ||
+      (description !== undefined && typeof description !== "string")) return false;
+
+  const perspective = { id, operationId, pipeId, targetPipeId, amountCents };
+  if (entry.type === "allocation") return isValidAllocationPerspective({ ...perspective, type: entry.type });
+
+  const { sequence, reconciliationId } = entry;
+  if (entry.type !== "automatic_allocation" || typeof sequence !== "number" || description !== undefined ||
+      (reconciliationId !== undefined && typeof reconciliationId !== "string")) return false;
+
+  return isValidAllocationPerspective({ ...perspective, type: entry.type, sequence, reconciliationId });
+}
 function isCachedEntry(value: unknown): value is { entry: HistoryEntry; refreshedAt: number } {
   if (!isRecord(value) || !finite(value.refreshedAt) || !isRecord(value.entry)) return false;
   const entry = value.entry;
   if (![entry.id, entry.operationId, entry.pipeId].every(id => typeof id === "string" && id.length > 0) || !finite(entry.createdAt) || !finite(entry.occurredAt)) return false;
+  if (entry.type === "allocation" || entry.type === "automatic_allocation") return isCachedAllocation(entry);
   if (entry.type === "settlement" || entry.type === "settlement_coverage") {
     return typeof entry.name === "string" && typeof entry.icon === "string" &&
       ["manual", "spend_overflow", "cron", "self_destruct"].includes(String(entry.cause)) &&
-       isSettlementBalance(entry.before) && isSettlementBalance(entry.after) &&
-       (entry.coverage === undefined ? entry.type === "settlement" : isSettlementCoverage(entry.coverage));
+      isSettlementBalance(entry.before) && isSettlementBalance(entry.after) &&
+      (entry.parentTransfer === undefined || isCachedParentTransfer(entry.parentTransfer)) &&
+      (entry.coverage === undefined ? entry.type === "settlement" : isSettlementCoverage(entry.coverage));
   }
   if (entry.type === "pipe_creation" || entry.type === "pipe_deletion") {
     return typeof entry.name === "string" && typeof entry.icon === "string" &&

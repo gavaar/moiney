@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
-import { historyOperationFromEvents } from "../../../domain/events";
+import { historyOperationFromEvents, isFinancialEvent } from "../../../domain/events";
 import { historyEventFromDocument } from "./persistence";
 export type FinancialSnapshot = {
   _creationTime: number;
@@ -22,7 +22,7 @@ export async function readFinancialSnapshot(ctx: QueryCtx, userId: Id<"users">, 
   if (!canonical || canonical.userId !== userId) throw new ConvexError({ code: "OPERATION_NOT_FOUND" });
   const operation = historyOperationFromEvents(entries.map(historyEventFromDocument));
   const event = operation.canonicalEvent;
-  if (event.type === "pipe_creation" || event.type === "pipe_deletion" || event.type === "settlement") throw new ConvexError({ code: "OPERATION_NOT_FOUND" });
+  if (!isFinancialEvent(event)) throw new ConvexError({ code: "OPERATION_NOT_FOUND" });
   return {
     operationId,
     _creationTime: canonical._creationTime,

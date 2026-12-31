@@ -1,5 +1,5 @@
 import { formatMoneyInput, parseMoney } from "@domain/money";
-import { selfDestructDeadline } from "@domain/pipes/rules";
+import { scheduledTimeOnDate } from "@domain/pipes/rules";
 import type { PipeModel } from "@features/pipes/data/pipes";
 import { isRuleId, UNIT_OPTIONS, type RuleId } from "./config";
 import { buildRuleConfiguration, calculateEffectiveCron, getPacingOptions, parseCapValue, todayMidday } from "./helpers";
@@ -60,7 +60,7 @@ export function validateInterval(value: number) {
 }
 
 export function validateDeletionDate(value: Date | null, now: number) {
-  const deadline = value ? selfDestructDeadline(value.getTime()) : NaN;
+  const deadline = value ? scheduledTimeOnDate(value.getTime()) : NaN;
   return Number.isFinite(deadline) && deadline > now ? undefined : "Choose a future deletion date (05:00 UTC)";
 }
 

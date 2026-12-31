@@ -1,11 +1,12 @@
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
-import { planPipeDeletion } from "./plan";
-import { computePipeTree, recalculatePipes } from "../../../../domain/pipes";
+import { deletionParentPatch, matchesDeletionBalance, planPipeDeletion } from "./plan";
+import { accountingTree, loadAccountPipes } from "../snapshot";
+import { recordReconciliation } from "../../events/allocation";
+import { reconcileFunding } from "../../../../domain/pipes";
 import type { DeletionPhase, DeletionStartResult } from "./contracts";
 import { ensureLivePipeCreationHistory } from "../../pipeHistory";
-import { processEventDeletionPage, hasRetainedFinancialHistory } from "./eventTraversal";
-import { resolveTopMostAncestor } from "../pipes";
+import { processEventDeletionPage, hasRetainedArchiveActivity } from "./eventTraversal";
 import { discardPipeLifecycleHistory, ensurePipeDeletionHistory } from "../../events/lifecycle";
 
 export type ScheduleDeletion = (
@@ -38,27 +39,15 @@ export async function startPipeDeletionOperation(
     throw new Error("Pipe deletion state is invalid");
   }
 
-  const allPipes = knownPipes ?? await ctx.db
-    .query("pipes")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .collect();
-  const plan = planPipeDeletion(allPipes, args.pipeId);
-  const frozenPipeIds = new Set(
-    allPipes.filter((pipe) => pipe.deletionJobId).map((pipe) => pipe._id),
-  );
-  if (plan.memberIds.some((pipeId) => frozenPipeIds.has(pipeId))) {
-    throw new Error("Pipe is being deleted");
-  }
-  if (frozenPipeIds.size > 0) {
-    const byId = new Map(allPipes.map((pipe) => [pipe._id, pipe]));
-    const roots = new Map<Id<"pipes">, Id<"pipes">>();
-    const getKnownPipe = async (id: Id<"pipes">) => byId.get(id) ?? null;
-    const accountingRoot = await resolveTopMostAncestor(ctx, root._id, roots, getKnownPipe);
-    for (const frozenId of frozenPipeIds) {
-      if (await resolveTopMostAncestor(ctx, frozenId, roots, getKnownPipe) === accountingRoot) {
-        throw new Error("Pipe is being deleted");
-      }
-    }
+  const allPipes = knownPipes ?? await loadAccountPipes(ctx, userId);
+  const tree = accountingTree(allPipes, root);
+  if (tree.some(pipe => pipe.deletionJobId)) throw new Error("Pipe is being deleted");
+  const plan = planPipeDeletion(tree, args.pipeId);
+  // Reject unsafe sums before any history can be removed in later batches.
+  if (plan.parentId) {
+    const parent = tree.find(pipe => pipe._id === plan.parentId);
+    if (!parent) throw new Error("Pipe deletion state is invalid");
+    deletionParentPatch(tree, parent, args.pipeId, plan.balance, Date.now());
   }
   const phase: DeletionPhase = "processingTransactions";
   const jobId = await ctx.db.insert("pipeDeletionJobs", {
@@ -133,7 +122,7 @@ export async function processPipeDeletionOperation(
 
     // Finish each member's archive while all ancestors still exist.
     // Do not backfill events only to discard them immediately.
-    const retained = !job.deleteTransactions || await hasRetainedFinancialHistory(ctx, job.userId, pipeId);
+    const retained = !job.deleteTransactions || await hasRetainedArchiveActivity(ctx, job.userId, pipeId);
     if (retained) {
       const pipe = await ctx.db.get("pipes", pipeId);
       if (!pipe) throw new Error("Pipe deletion state is invalid");
@@ -160,83 +149,54 @@ export async function processPipeDeletionOperation(
   }
 
   if (job.phase === "readyToFinalize") {
-    const allPipes = await ctx.db
-      .query("pipes")
-      .withIndex("by_userId", (q) => q.eq("userId", job.userId))
-      .collect();
+    const allPipes = await loadAccountPipes(ctx, job.userId);
+    const byId = new Map(allPipes.map(pipe => [pipe._id, pipe]));
     const deletedIds = new Set(job.memberPipeIds);
-    for (const pipeId of job.memberPipeIds) {
-      const pipe = allPipes.find((candidate) => candidate._id === pipeId);
-      if (pipe?.deletionJobId !== job._id) {
-        throw new Error("Pipe deletion state is invalid");
-      }
+    const [rootId] = job.memberPipeIds;
+    if (!rootId || job.memberPipeIds.some(id => byId.get(id)?.deletionJobId !== job._id)) {
+      throw new Error("Pipe deletion state is invalid");
     }
-
-    const deletionRoot = allPipes.find(
-      (pipe) =>
-        deletedIds.has(pipe._id) &&
-        (!pipe.parentId || !deletedIds.has(pipe.parentId)),
-    );
-    if (!deletionRoot) throw new Error("Pipe deletion state is invalid");
-    const derived = computePipeTree(allPipes).get(deletionRoot._id);
-    if (
-      !derived ||
-      derived.fed + (derived.pendingFedAdjustment ?? 0) - derived.spent !==
-        job.initialBalance
-    ) {
+    const plan = planPipeDeletion(allPipes, rootId);
+    if (plan.parentId !== job.parentPipeId || plan.memberIds.length !== deletedIds.size ||
+        plan.memberIds.some(id => !deletedIds.has(id))) {
+      throw new Error("Pipe deletion state is invalid");
+    }
+    if (!matchesDeletionBalance(job.initialBalance, plan.balance)) {
       throw new Error("Pipe deletion balance changed");
     }
 
-    const remainingPipes = allPipes
-      .filter((pipe) => !deletedIds.has(pipe._id))
-      .map((pipe) =>
-        pipe._id === job.parentPipeId
-          ? { ...pipe, fed: pipe.fed + job.initialBalance }
-          : pipe,
-      );
+    const parent = plan.parentId ? byId.get(plan.parentId) : undefined;
+    if (plan.parentId && (!parent || parent.deletionJobId)) throw new Error("Pipe deletion state is invalid");
+    const deletedAt = Date.now();
+    const parentPatch = parent && deletionParentPatch(allPipes, parent, rootId, job.initialBalance, deletedAt);
+    const remainingPipes = allPipes.filter(pipe => !deletedIds.has(pipe._id));
     for (const pipe of remainingPipes) {
       if (pipe.contingencyPipeId && deletedIds.has(pipe.contingencyPipeId)) {
         await ctx.db.patch("pipes", pipe._id, { contingencyPipeId: undefined });
       }
     }
-    const restoredRulePipeId =
-      job.parentPipeId &&
-      remainingPipes.some(
-        (pipe) => pipe._id === job.parentPipeId && pipe.parentId === undefined,
-      ) &&
-      !remainingPipes.some((pipe) => pipe.parentId === job.parentPipeId)
-        ? job.parentPipeId
-        : undefined;
-    const reconciled = recalculatePipes(remainingPipes);
+    const affected = parent ? accountingTree(remainingPipes, parent) : [];
+    const { updates, movements } = reconcileFunding(affected.map(pipe =>
+      pipe._id === parent?._id ? { ...pipe, ...parentPatch } : pipe,
+    ));
 
-    const deletedAt = Date.now();
     for (const pipeId of job.memberPipeIds) {
       const creation = await ctx.db.query("events").withIndex("by_userId_pipeId_type", q =>
         q.eq("userId", job.userId).eq("pipeId", pipeId).eq("type", "pipe_creation")).unique();
       if (creation) {
-        const pipe = allPipes.find(candidate => candidate._id === pipeId)!;
-        const parent = allPipes.find(candidate => candidate._id === pipe.parentId) ?? null;
+        const pipe = byId.get(pipeId)!;
+        const parent = pipe.parentId ? byId.get(pipe.parentId) ?? null : null;
         const { snapshot } = await ensureLivePipeCreationHistory(ctx, pipe, parent);
         await ensurePipeDeletionHistory(ctx, snapshot, deletedAt);
       }
       await ctx.db.delete("pipes", pipeId);
     }
-    for (const update of reconciled) {
-      const current = remainingPipes.find((pipe) => pipe._id === update._id)!;
-      if (current.fed !== update.fed || current._id === job.parentPipeId) {
-        await ctx.db.patch(
-          "pipes",
-          update._id,
-          update._id === restoredRulePipeId
-            ? {
-                fed: update.fed,
-                rule: "instant_settlement",
-                capUpdateValue: undefined,
-                cronNextDate: undefined,
-                cronInterval: undefined,
-              }
-            : { fed: update.fed },
-        );
+    await recordReconciliation(ctx, affected, movements, deletedAt);
+    for (const update of updates) {
+      if (update._id === parent?._id) {
+        await ctx.db.patch("pipes", update._id, { ...parentPatch, fed: update.fed });
+      } else if (byId.get(update._id)?.fed !== update.fed) {
+        await ctx.db.patch("pipes", update._id, { fed: update.fed });
       }
     }
     await ctx.db.patch("pipeDeletionJobs", job._id, {

@@ -1,3 +1,4 @@
+import { isFinancialEvent } from "../domain/events";
 import { v, type Infer } from "convex/values";
 import { query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -37,7 +38,7 @@ async function financialEventResults(ctx: QueryCtx, events: Doc<"events">[]): Pr
   const edits = new Map<Id<"events">, Promise<number | undefined>>();
   return await Promise.all(events.map(async event => {
     const result = eventResult(event);
-    if (event.type === "pipe_creation" || event.type === "pipe_deletion" || event.type === "settlement" || event.type === "settlement_coverage") return result;
+    if (!isFinancialEvent(event)) return result;
     let edit = edits.get(result.operationId);
     if (!edit) {
       edit = latestCorrectionEditedAt(ctx, event.userId, result.operationId);
@@ -67,6 +68,7 @@ export const list = query({
     fromDate: v.optional(v.number()),
     toDate: v.optional(v.number()),
     title: v.optional(v.string()),
+    allocations: v.optional(v.union(v.literal("all"), v.literal("manual"), v.literal("automatic"))),
   },
   returns: v.object({
     events: v.array(historyEventResultValidator),
@@ -80,10 +82,17 @@ export const list = query({
     const page = await eventQuery(ctx, userId, args)
       .paginate({ numItems: limit, cursor: args.cursor ?? null });
     const title = args.title?.trim().toLowerCase() ?? "";
-    const entries = await financialEventResults(ctx, page.page);
+    const matches = page.page.filter(event => {
+      if (event.type === "allocation" || event.type === "automatic_allocation") {
+        const mode = event.type === "allocation" ? "manual" : "automatic";
+        if (args.allocations && args.allocations !== "all" && args.allocations !== mode) return false;
+        const note = event.type === "allocation" ? event.description : undefined;
+        return !title || [event.name, event.targetName, note].some(text => text?.toLowerCase().includes(title));
+      }
+      return !args.allocations && (!title || ("title" in event ? event.title : event.name).toLowerCase().includes(title));
+    });
     return {
-      events: title ? entries.filter(event =>
-        ("title" in event ? event.title : event.name).toLowerCase().includes(title)) : entries,
+      events: await financialEventResults(ctx, matches),
       cursor: page.isDone ? null : page.continueCursor,
       isDone: page.isDone,
     };

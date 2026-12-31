@@ -45,9 +45,8 @@ Think of investment portfolios, bitcoin, or a savings account.`,
     title: "Manual",
     icon: "valve",
     color: colors.text,
-    description: `Accumulate spending. It can accumulate beyond its capacity, but will not settle until you choose to do so.
-Useful when you want to have control over when the budget resets.`,
-    shortDescription: "Accumulate spending; settle when you choose.",
+    description: "Track spending even beyond capacity. You choose when to settle and clear tracked spending.",
+    shortDescription: "Track spending and settle when you choose.",
   },
   instant_settlement: {
     id: "instant_settlement",
@@ -55,10 +54,8 @@ Useful when you want to have control over when the budget resets.`,
     title: "Instant",
     icon: "instant-pipe",
     color: colors.accent,
-    description: `Every spend settles immediately, showing you exactly what you hold in this budget.
-Instant feedback on current holdings, at the cost of tracking spending in real time.
-This is the same behavior as a feed, but for inner pipes.`,
-    shortDescription: "Settle spending immediately, to show exact holdings.",
+    description: "Each expense or refund updates funding immediately and clears tracked spending. Any balance outside the range between zero and capacity goes to the owner pipe.",
+    shortDescription: "Settle each expense or refund immediately.",
   },
   spend_overflow: {
     id: "spend_overflow",
@@ -66,7 +63,7 @@ This is the same behavior as a feed, but for inner pipes.`,
     title: "Overflow",
     icon: "overflow-pipe",
     color: colors.primary,
-    description: `Track spending until it reaches a particular point, then settle and reset.
+    description: `Settle and clear tracked spending when it reaches capacity.
 Useful for budgets that have a known limit, but where you want to track spending until it reaches that limit.
 Think of a prepaid card, a budget for a specific event.`,
     shortDescription: "Settle when spending reaches capacity.",
@@ -88,10 +85,10 @@ Think of rent, subscriptions, yearly memberships or quarterly expenses.`,
     title: "Self-destruct",
     icon: "bomb-pipe",
     color: colors.error,
-    description: `Settle, then delete on a chosen date.
-Useful for temporary budgets or those that should be removed after a certain time.
-Think of travel budgets, temporary projects, or one-time events with multiple spendings.`,
-    shortDescription: "Settle, then delete on a chosen date.",
+    description: `Delete this temporary budget on a chosen date, keeping its history.
+After any contingency coverage, its parent receives funding, spending and pending adjustments separately.
+Useful for trips, temporary projects and one-time events.`,
+    shortDescription: "Delete on a chosen date and pass funding and spending to the parent.",
   },
 } satisfies { [Kind in PipeKind]: PipeChoice & { id: Kind } };
 

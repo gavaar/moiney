@@ -16,8 +16,12 @@ controls orphaned transaction history:
 - An ordinary expense is orphaned when its `from` does not survive.
 - A pay-by-transfer expense is orphaned when neither `from` nor `paidFrom` survives.
 - A transfer is orphaned when neither `from` nor `to` survives.
-- Unchecked: preserve all financial operations and settlement events; retained lifecycle snapshots
-  supply deleted-role icons.
+- Each [manual allocation](events.md#manual-allocations) or
+  [automatic movement](events.md#automatic-allocations) follows the transfer rule.
+  Keep both entries while either endpoint survives. Remove both when orphaned
+  and the checkbox is checked.
+- Leaving the checkbox unchecked preserves all financial operations, allocations
+  and settlement events. Retained lifecycle snapshots supply deleted-role icons.
 - Preserved transactions cannot be repeated while they involve a deleted pipe.
   They may be edited by replacing every invalid role under
   [D017](transactions.md#d017-transaction-structural-editing), or physically
@@ -27,19 +31,23 @@ controls orphaned transaction history:
 Retained [pipe creation events and archives](history-cache.md#d021-pipe-creation-and-archived-history)
 keep their ancestry and last presentation after physical pipe deletion. With the
 checkbox unchecked, the event is retained even without transactions. With it
-checked, retain an event only when involved transactions survive the deletion;
-otherwise remove it with the orphan history. Former ancestors provide archive
+checked, retain an event only when an involved transaction or allocation
+survives the deletion. Otherwise remove it with the orphan history. Former ancestors provide archive
 visibility, not surviving monetary roles for transaction retention.
 
 Settlement events retain their own presentation and accounting snapshots when
 history is preserved. The checked option removes the deleted pipe's settlement
 operations in the same bounded event traversal, without reversing their effects.
 
-Before deletion, compute the selected subtree's aggregate
-`fed + (pendingFedAdjustment ?? 0) - spent`, using the derived subtree totals,
-not only the selected pipe's local values. Credit that signed balance exactly
-once to the immediate parent, if any. A deleted root has no parent to credit.
-This includes [D012 pending accounting](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending).
+Deletion freezes separate signed totals for `fed`, `spent`, and
+[`pendingFedAdjustment`](accounting.md#d012-pay-by-transfer-liquidity-and-logical-spending)
+across the selected pipe and all descendants. Finalization verifies each total
+and adds it once to the immediate parent's corresponding stored amount.
+Capacity disappears with the subtree. Only the surviving parent's tree
+redistributes funding, so [automatic siblings](accounting.md#funding-mode) can
+receive money while spending remains on the parent. A root that loses its final child
+[settles immediately](accounting.md#d020-childless-root-settlement).
+Deleting a root transfers nothing. History retention has no effect on this accounting.
 
 An idempotent job freezes the subtree and processes indexed event perspectives
 in bounded scheduled batches. Each financial operation is validated completely
@@ -48,10 +56,22 @@ not apply disposition twice. Retention considers every logical source,
 destination, and payer; removing an orphan removes the complete operation and
 schedules bounded operation-owned correction cleanup. Retained lifecycle events
 supply deleted-role presentation without transaction mirrors.
-The job records completion for safe retries and
-credits the planned balance exactly once. Title-usage cleanup remains owned by
-the existing stale-usage maintenance job. Finalization follows the
-[childless-root invariant](accounting.md#d020-childless-root-settlement).
+The job records completion atomically with inheritance for safe retries.
+Existing jobs with a numeric `initialBalance` still validate and credit their
+original net amount. New jobs store all three totals in that field so changes
+that cancel out in the net are detected. Title-usage cleanup remains owned by
+the existing stale-usage maintenance job.
+
+A completed legacy self-destruct can recover its separate amounts only in the
+open [monthly settlement period](accounting.md#d020-childless-root-settlement).
+Its deletion archive, settlement and any coverage must agree with the recorded
+net credit. Verify legacy coverage against the original demand of
+`max(0, spent - capacity)` and the donor's available funding at deletion.
+The original parent must still have a child from that time and no subsequent
+settlement. The correction restores uncovered spending and pending
+adjustments, offsets the existing credit in funding, and redistributes within
+that tree. The job records the correction atomically to prevent replay.
+History and captured reports remain unchanged.
 
 Jobs persist `historySource: "events"`. Active jobs without that marker are
 rejected rather than reinterpreting a retired transaction cursor. Legacy jobs
@@ -65,23 +85,23 @@ invalidate another job's planned balance. Retrying the same job remains
 idempotent, and unrelated accounting trees remain independently deletable.
 Scheduled [self-destruct](accounting.md#d022-self-destruct-rules) uses this same
 deletion boundary and always preserves transaction history.
-It applies contingency and settles before planning the deletion balance, as
-specified in the self-destruct accounting contract.
+Only automatic deletion applies eligible contingency coverage before freezing
+the amounts. Manual deletion transfers the current amounts directly.
 
 The freeze blocks writes involving the selected subtree. The following
 operations remain allowed in unrelated trees, with the stated scope:
 
 - Presentation-only name, icon, and description updates do not reconcile accounting.
-- Feed and ordinary expense creation and value edits reconcile only their one
-  affected tree.
+- Feeds, ordinary expense creation and value edits, and [manual allocations](accounting.md#manual-allocation)
+  reconcile only their affected tree.
 - Transfer and pay-by-transfer creation and value edits reconcile only their
   two affected trees.
-- Child creation, rule updates, and capacity or priority edits reconcile only
-  their one affected tree.
+- Child creation, rule updates, enabling automatic funding, and capacity or
+  priority edits reconcile only their one affected tree.
 
-Every member of each affected accounting tree is checked for a freeze before
-reconciliation. Value edits retain current-period accounting, transfer topology,
-and pay-by-transfer logical spending, pending adjustment, and payer-liquidity
+Every member of each affected accounting tree, including manual branches, is
+checked for a freeze before reconciliation. Value edits retain current-period
+accounting, transfer topology, and pay-by-transfer logical spending, pending adjustment, and payer-liquidity
 policies from [transactions](transactions.md) and [accounting](accounting.md).
 This list does not assert unrelated-tree support for every operation; in
 particular, [structural editing](transactions.md#d017-transaction-structural-editing)

@@ -22,10 +22,12 @@ shipped transaction-only keys are removed per account during hydration; existing
 event snapshots keep their storage location.
 
 History filters apply to complete server history, not just the snapshot. They
-may combine an inclusive date range, case-insensitive title substring, and exact
-pipe involvement across all [D003 roles](transactions.md#d003-transaction-involvement).
+may combine an inclusive date range, [text and allocation filters](events.md#retrieval)
+and exact pipe involvement across all [D003 roles](transactions.md#d003-transaction-involvement)
+and either allocation endpoint. Activity defaults to all history and can show
+all allocations, manual allocations or automatic allocations.
 Filtered pages use bounded server reads and Convex query caching but are not
-persisted snapshot scopes. Date selections update History immediately, pipe
+persisted snapshot scopes. Date and activity selections update History immediately, pipe
 selections update when the picker closes, and title edits update after 1,000 ms
 without typing. An inverted date range keeps the last valid results visible
 until corrected. History initially applies a From date of the first day of the
@@ -52,9 +54,13 @@ after hydration reseeds the head and deduplicates overlapping entry IDs. A head
 refresh preserves a valid loaded tail; an invalidated snapshot or an exhausted
 server head replaces membership instead.
 
-Financial creation, editing, direct deletion, manual settlement, and completed pipe deletion
-invalidate event snapshot membership through an explicit history-invalidation
-boundary, without reconciling transaction entities. Generation invalidation and
+Financial creation, editing, direct deletion, manual allocation, one-time
+distribution, manual settlement and completed pipe deletion explicitly
+invalidate event snapshot membership.
+Creating or editing a child pipe also invalidates membership because it can
+redistribute funding. Current-only boiler corrections invalidate membership
+when they produce [automatic allocations](events.md#automatic-allocations).
+Generation invalidation and
 mutation notifications are synchronous, before device persistence completes.
 Mounted enabled consumers then reload authoritative entries. Older generations,
 including delayed hydration, cannot restore invalidated membership; retired-account
@@ -116,7 +122,7 @@ and capacities are not event fields and are not reconstructed from transactions.
 Deletion preserves the last pipe and parent presentation; deleted lifecycle rows
 and archive headers use muted borders and pipe icons regardless of expandability. An archive expands
 into its loaded members instead of navigating. When its month contains no loaded
-financial operations or settlements, it remains a non-expandable muted record dated by its
+financial operations, allocations or settlements, it remains a non-expandable muted record dated by its
 loaded lifecycle entry. Each operation appears once per involved pipe's archive
 and may appear in multiple archives; shared operations with surviving own-pipe
 perspectives also remain in ordinary history. Missing legacy lifecycle history

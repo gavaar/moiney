@@ -1,4 +1,6 @@
 export {
+  CRON_ANCHOR_HOUR,
+  monthlyCaptureWindow,
   countDueCronOccurrences,
   computeCronIntervalProgress,
   computeCronNextDate,

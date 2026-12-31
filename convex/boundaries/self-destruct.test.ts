@@ -20,13 +20,14 @@ async function setup() {
 afterEach(() => vi.useRealTimers());
 
 describe("creation-time rules", () => {
-  it("creates the pipe, rule, and history event together and cancels the parent's rule when it gains children", async () => {
+  it("creates the pipe, rule, and history event together and replaces the parent's deletion deadline with monthly settlement", async () => {
     const { t, client, userId, parentId } = await setup();
     const child = await client.mutation(api.pipes.addPipe, {
       parentId,
       name: "Madrid",
       icon: "airplane",
       priority: 0,
+      fundingMode: "automatic",
       capacity: 10000,
       ruleConfig: { rule: "self_destruct", starting: deadline },
     });
@@ -39,9 +40,9 @@ describe("creation-time rules", () => {
       q.eq("userId", userId).eq("pipeId", child).eq("type", "pipe_creation")).unique())).not.toBeNull();
     await client.mutation(api.pipes.addPipe, { parentId: child, name: "Meals", icon: "food", priority: 0, capacity: 1000 });
     const formerLeaf = await t.run((ctx) => ctx.db.get("pipes", child));
-    expect(formerLeaf?.rule).toBeUndefined();
-    expect(formerLeaf?.cronNextDate).toBeUndefined();
-    expect(formerLeaf?.cronInterval).toBeUndefined();
+    expect(formerLeaf).toMatchObject({
+      rule: "cron", cronNextDate: Date.UTC(2026, 9, 1, 5), cronInterval: { interval: 1, unit: "months" },
+    });
   });
 
   it("rolls back creation and owner changes when the deadline is not in the future", async () => {
@@ -81,10 +82,12 @@ describe("creation-time rules", () => {
 
 describe("scheduled self-destruct", () => {
   it.each([
-    { capacity: 100, spent: 400, available: 100, covered: 100 },
-    { capacity: 100, spent: 400, available: 0, covered: 0 },
-    { capacity: -100, spent: 0, available: 100, covered: 100 },
-  ])("covers and settles once before planning deletion: %j", async ({ capacity, spent, available, covered }) => {
+    { capacity: 100, fed: 200, spent: 400, available: 100, covered: 100 },
+    { capacity: 100, fed: 200, spent: 400, available: 0, covered: 0 },
+    { capacity: -100, fed: 200, spent: 0, available: 100, covered: 0 },
+    { capacity: -100, fed: -75, spent: 0, available: 100, covered: 75 },
+    { capacity: 500, fed: 200, spent: 250, available: 100, covered: 50 },
+  ])("freezes the separate amounts after coverage without settling: %j", async ({ capacity, fed, spent, available, covered }) => {
     const { t, client, userId, parentId } = await setup();
     const donor = await client.mutation(api.pipes.addPipe, {
       parentId, name: "Reserve", icon: "pipe", priority: 1, capacity: 5000,
@@ -100,23 +103,31 @@ describe("scheduled self-destruct", () => {
     });
     await t.run(async ctx => {
       await ctx.db.patch("pipes", parentId, { fed: 0 });
-      await ctx.db.patch("pipes", source, { fed: 200, spent });
+      await ctx.db.patch("pipes", source, { fed, spent });
       await ctx.db.patch("pipes", donor, { fed: available + 50, spent: 50 });
     });
     vi.setSystemTime(deadline);
     await t.mutation(internal.pipes.processDueSelfDestructForUser, { userId, now: deadline });
     const planned = await t.run(ctx => ctx.db.get("pipes", source));
-    expect(planned).toMatchObject({ spent: 0, fed: 200 - spent + covered });
+    expect(planned).toMatchObject({ spent: spent - covered, fed });
     const job = await t.run(ctx => ctx.db.get("pipeDeletionJobs", planned!.deletionJobId!));
-    expect(job?.initialBalance).toBe(200 - spent + covered);
+    expect(job?.initialBalance).toEqual({ fed, spent: spent - covered, pendingFedAdjustment: 0 });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await t.run(ctx => ctx.db.get("pipes", source))).toBeNull();
     const remaining = await t.run(ctx => ctx.db.query("pipes").collect());
-    expect(remaining.reduce((sum, pipe) => sum + pipe.fed - pipe.spent, 0)).toBe(200 - spent + available);
+    expect(remaining.reduce((sum, pipe) => sum + pipe.fed - pipe.spent, 0)).toBe(fed - spent + available);
     const settlements = await t.run(ctx => ctx.db.query("events").collect());
     const settlement = settlements.find(event => event.type === "settlement");
-    expect(settlement).toMatchObject({ cause: "self_destruct", before: { spent }, after: { spent: 0, fed: 200 - spent + covered } });
-    if (covered) expect(settlement).toMatchObject({ coverage: { amountCents: covered, pipeId: donor } });
+    expect(remaining.find(pipe => pipe._id === parentId)?.spent).toBe(spent - covered);
+    expect(remaining.find(pipe => pipe._id === donor)?.spent).toBe(50 + covered);
+    if (covered) {
+      expect(settlement).toMatchObject({
+        cause: "self_destruct", before: { spent }, after: { spent: spent - covered, fed },
+        coverage: { amountCents: covered, pipeId: donor },
+      });
+    } else {
+      expect(settlement).toBeUndefined();
+    }
     await t.mutation(internal.pipes.processDueSelfDestructForUser, { userId, now: deadline });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await t.run(ctx => ctx.db.query("events").collect())).toEqual(settlements);
@@ -176,10 +187,12 @@ describe("scheduled self-destruct", () => {
     await t.mutation(internal.pipes.runDueCronRules, { now: deadline });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await t.run((ctx) => ctx.db.get("pipes", child))).toBeNull();
-    expect(await t.run((ctx) => ctx.db.get("pipes", parentId))).toMatchObject({ fed: external ? 0 : -800 });
+    expect(await t.run((ctx) => ctx.db.get("pipes", parentId))).toMatchObject({
+      fed: external ? 0 : -800, spent: 0, pendingFedAdjustment: 0, rule: "instant_settlement",
+    });
     expect(await t.run((ctx) => ctx.db.get("pipes", payer))).toMatchObject({ fed: external ? 9200 : 10000 });
   });
-  it("blocks a competing manual deletion in the same accounting tree while automatic deletion is frozen", async () => {
+  it("blocks automatic funding and competing deletion across manual branches while a deletion is frozen", async () => {
     const { t, client, parentId } = await setup();
     await client.mutation(api.pipes.addPipe, {
       parentId,
@@ -193,11 +206,14 @@ describe("scheduled self-destruct", () => {
     vi.setSystemTime(deadline);
     const parent = await t.run((ctx) => ctx.db.get("pipes", parentId));
     await t.mutation(internal.pipes.processDueSelfDestructForUser, { userId: parent!.userId, now: deadline });
+    await expect(client.mutation(api.pipes.updatePipe, { pipeId: sibling, fundingMode: "automatic" }))
+      .rejects.toThrow("Pipe is being deleted");
+    expect(await t.run(ctx => ctx.db.get("pipes", sibling))).toMatchObject({ fundingMode: "manual", fed: 0 });
     await expect(client.mutation(api.pipes.startPipeDeletion, { pipeId: sibling, deleteTransactions: false }))
       .rejects.toThrow("Pipe is being deleted");
     await t.finishAllScheduledFunctions(vi.runAllTimers);
   });
-  it("waits until the deadline, deletes due siblings sequentially, preserves history and credits the signed balance once", async () => {
+  it("waits until the deadline, deletes due siblings sequentially, preserves history and settles the root once", async () => {
     const { t, client, parentId } = await setup();
     const children = [];
     for (const name of ["Madrid", "Paris"]) children.push(await client.mutation(api.pipes.addPipe, {
@@ -217,7 +233,7 @@ describe("scheduled self-destruct", () => {
     await t.mutation(internal.pipes.runDueCronRules, { now: deadline });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await t.run((ctx) => ctx.db.query("pipes").collect())).toHaveLength(1);
-    expect(await t.run((ctx) => ctx.db.get("pipes", parentId))).toMatchObject({ fed: 7000 });
+    expect(await t.run((ctx) => ctx.db.get("pipes", parentId))).toMatchObject({ fed: 7000, spent: 0 });
     expect(await t.run((ctx) => readOperations(ctx))).toHaveLength(2);
     const unified = await t.run(ctx => ctx.db.query("events").collect());
     expect(unified.filter(event => event.type === "pipe_creation")).toHaveLength(3);
@@ -225,7 +241,7 @@ describe("scheduled self-destruct", () => {
     expect(unified.filter(event => event.type === "transaction")).toHaveLength(2);
     await t.mutation(internal.pipes.runDueCronRules, { now: deadline });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(await t.run((ctx) => ctx.db.get("pipes", parentId))).toMatchObject({ fed: 7000 });
+    expect(await t.run((ctx) => ctx.db.get("pipes", parentId))).toMatchObject({ fed: 7000, spent: 0 });
     expect(await t.run(ctx => ctx.db.query("events").collect())).toEqual(unified);
   });
 });

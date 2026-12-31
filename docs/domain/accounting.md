@@ -17,6 +17,100 @@ rejection of unsupported fractional precision, deterministic remainder
 allocation, negative amounts and zero policy, and conservation across feeds,
 spending, transfers, refunds, and allocation.
 
+### Pipe balances and subtree totals
+
+Each pipe stores its own signed `capacity`, `fed`, `spent`, and
+`pendingFedAdjustment`. Each subtree total adds the pipe's own value to the
+corresponding totals of its immediate children. Missing values contribute zero.
+A parent with zero capacity of its own can still have spending of its own.
+
+Use stored values as the input to aggregation. The pipe catalog already exposes
+subtree totals, so adding descendants to a catalog entry would count them twice.
+
+### Funding mode
+
+`fundingMode` belongs to the pipe's relationship with its immediate parent.
+Roots have no mode. New inner pipes default to `manual` and may explicitly
+select `automatic`. Priority, capacity sign and settlement rules are independent
+of this choice. Omitting the mode on edit or adding a child preserves it.
+
+An existing inner pipe with no stored mode reads as `automatic`. The backfill
+records that choice only where missing, preserving balances, schedules, history
+and any mode selected before the backfill reaches the pipe.
+
+Automatic reconciliation follows only links with automatic funding. A manual
+pipe and its descendants contribute neither demand nor excess to its parent.
+The manual pipe acts as a local root for its own automatic children, including
+priority ordering and the distribution of deficits. A negative capacity draws
+credit automatically only across an automatic link. Each movement appears in
+[automatic allocation history](events.md#automatic-allocations).
+
+Switching to manual preserves current funding. Switching to automatic
+immediately reconciles using the saved settings. Both modes keep the complete
+hierarchy for subtree totals, settlement, inheritance and deletion freezes.
+
+A manual loan starts with zero `fed`. Its negative capacity sets the borrowing
+limit. Changing the limit alone leaves the balance intact, even when the new
+limit is below the outstanding debt. Borrow by [allocating](#manual-allocation)
+from the loan. For example, allocating 100 from an unused loan with capacity
+−1,000 leaves its `fed` at −100. Switching that loan to automatic funding draws
+the remaining 900 and passes it to the owner.
+
+Repay debt by allocating funding back to the pipe. A manual loan with −100 in
+own `fed` keeps a payment of 30, leaving −70. A payment of 110 instead leaves
++10 available until [settlement](#d008-rule-execution-and-cap-update) accounts
+for spending and returns any surplus to the parent. Automatic funding can
+immediately borrow again, even after [contingency coverage](#d023-settlement-time-contingency-coverage).
+History shows the repayment and any automatic borrowing separately.
+
+### Manual allocation
+
+An allocation moves a positive whole-cent amount between two distinct pipes
+in one owned tree. Either endpoint can be a root, parent or leaf, in either
+funding mode. The normal single-amount limit applies. To move funds in the
+opposite direction, exchange the source and destination.
+
+Subtract the amount from the source's own `fed` and add it to the destination's
+own `fed`. A pipe can go into debt or exceed its capacity. Apply both changes
+before [automatic reconciliation](#funding-mode), which can redistribute part
+or all of the amount. The tree's total funding and boiler principal stay
+unchanged. Allocation leaves spending, pending adjustments, capacity and
+settlement schedules untouched and never triggers a spending rule.
+
+The [allocation form](../ui.md#manual-funding-allocation) checks the requested
+move against the source's available funding, `max(0, ownFed - ownSpent)`.
+Pending adjustments remain unavailable until settlement. Positive capacity is
+a funding target for the destination. For a negative source capacity, compare
+the [outstanding debt](reporting.md#d008-presentation-statistics) after the requested
+withdrawal with the borrowing limit, including the source's own spending and
+refunds. Zero sets neither warning threshold. These checks happen before
+redistribution, while projected balances and remaining debt include its effects.
+The [history entry](events.md#manual-allocations) records the requested move.
+
+A [deletion freeze](deletion.md#d002-pipe-deletion-and-transaction-history)
+anywhere in the tree blocks allocation. External feeds enter at roots.
+[Transfers](transactions.md#d013-transfer-pipe-eligibility) move funding between trees.
+
+### One-time distribution
+
+Distribute available funding runs the priority allocator once for a parent's
+direct children, including manual children. Each child's demand includes only
+its own balances and descendants connected by automatic funding. Lower
+priority numbers go first. Children with the same priority share the available
+amount up to their targets. Unused funding stays with the parent.
+
+The budget is the parent's own [available funding](#manual-allocation), capped
+at its positive own `fed` so unsettled refunds cannot cause borrowing. The
+distribution only moves money down. It never collects excess, draws credit or
+shares a deficit. An intermediate pipe can pass on at most the new funding it
+received and only through automatic links, after covering any negative own
+funding. Funding modes, spending, schedules and boiler principal stay unchanged.
+
+The server recomputes every movement in the owned tree and rejects a changed
+sequence or a deletion freeze before writing. The movements form one
+[automatic allocation group](events.md#automatic-allocations), even though a
+user starts the run. An empty distribution creates no history.
+
 ## D008: Rule Execution And Cap Update
 
 Status: Implemented
@@ -25,54 +119,74 @@ This section owns execution; [D008 presentation statistics](reporting.md#d008-pr
 owns the derived pipe-detail display.
 
 Pipe creation explicitly selects a root source type or an inner pipe's settlement
-behavior. Manual inner pipes persist no automatic rule. Creation atomically persists
+behavior. Inner pipes with manual settlement persist no automatic rule. Creation atomically persists
 the pipe, selected rule, eligible contingency, and creation event. Inner-pipe editing
 can change behavior but not ownership or root/source type; details, capacity, rule,
 and contingency changes are saved atomically. Unchanged fields and rules are omitted so unrelated edits cannot
-overwrite live accounting or restart schedules. When capacity and a backdated cron
-rule change together, accrued credit is applied after the entered capacity.
-Adding a child clears the owner's rule and all its options, including scheduled
-deletion. The creation wizard explains that rules must be added to children.
-Roots obey the [D020 invariant](#d020-childless-root-settlement).
+overwrite live accounting or restart schedules. New recurring rules default to
+today (UTC). For a new or changed schedule, the first update is due at 05:00 UTC
+on the selected starting date, regardless of the supplied time. Preview and save
+include every update due through the current instant and apply the signed total
+to the entered capacity before automatic funding. An unchanged overdue schedule
+stays pending.
+Adding the first child replaces the owner's leaf rule, including any scheduled
+deletion, with [monthly parent settlement](#d020-childless-root-settlement).
+Further children preserve the next occurrence, even if it is overdue.
 
-`instant_settlement` and `spend_overflow` accept the same optional
-`capUpdateValue` as cron rules. Without it, execution consolidates
-`fed = fed + (pendingFedAdjustment ?? 0) - spent`, clears `spent` and any pending
-adjustment, and leaves `capacity` unchanged.
+After [contingency coverage](#d023-settlement-time-contingency-coverage),
+settlement computes the pipe's own signed balance as
+`fed + (pendingFedAdjustment ?? 0) - spent`. Descendant totals are excluded.
+Manual, scheduled, spending-limit and instant settlements follow the same steps.
 
-With `capUpdateValue`, settlement rules, including cron, apply:
+1. If `capUpdateValue` is set, including zero, update capacity to
+   `capacity - spent + capUpdateValue * occurrences` using spending after coverage.
+   Otherwise leave capacity unchanged. Only a scheduled run can apply more than
+   one occurrence.
+2. A child keeps the portion of its balance between zero and the resulting
+   capacity, inclusive, as its own `fed`. A budget can retain funding, a loan
+   can retain debt and zero capacity retains nothing. A root keeps its full
+   balance.
+3. Add the signed remainder to the immediate parent's `fed` in either funding
+   mode. A surplus increases parent funding and a deficit reduces it. Parent
+   spending stays unchanged. Clear the settling pipe's `spent` and any stored
+   pending adjustment.
 
-- `leftoverFed = fed + (pendingFedAdjustment ?? 0) - spent`
-- `capacity = capacity - spent + capUpdateValue`
-- `fed = leftoverFed`
-- `spent = 0`
-- `pendingFedAdjustment = 0` when the field exists
+[Automatic reconciliation](#funding-mode) follows settlement and can immediately
+fund an automatic child or sibling. Scheduled settlements transfer remainders
+before redistribution, so a donor can only cover later groups with funds it still
+holds. [Self-destruct](#d022-self-destruct-rules) uses deletion accounting.
 
-Stored `spent` accumulates positively for spending; the formula uses that sign.
-`instant_settlement` triggers whenever transaction creation or a value edit
+`instant_settlement` triggers whenever transaction creation, editing or deletion
 changes logical `spent`, in either direction. `spend_overflow` triggers when
 positive spending leaves `spent >= capacity`; refunds do not trigger it. Feeds
 and transfers have zero logical spending effects and do not trigger these rules.
+The operation's execution time sets the new balance period and any settlement
+history timestamp, even for a backdated transaction.
 
 An overdue cron execution settles once, applies `capUpdateValue` multiplied by
 the number of due occurrences, and advances `cronNextDate` once beyond the
 explicit execution clock.
 
-[Settlement history](events.md#settlement-outcomes) records manual, spending-limit,
-and scheduled execution without adding expenditure. Automatic instant settlement
-remains silent.
+An inner pipe's `balancePeriodStart` records creation or the last actual
+settlement, including silent settlements and manual runs. Catch-up uses the
+execution clock once for all missed occurrences. Rule changes, deadline edits
+and funding movements preserve this date. Older pipes can lack it because
+history omits some settlements. Leave it unknown until the next settlement.
+Roots always use [calendar periods](reporting.md#pipe-accounting-periods).
+
+[Settlement history](events.md#settlement-outcomes) defines which executions
+produce an event and how direct outcomes appear before redistribution.
 
 ## D023: Settlement-time Contingency Coverage
 
 Status: Implemented
 
-Coverage applies at settlement, not when an expense is created.
+Coverage applies at settlement or immediately before automatic deletion.
 A source can select a same-tree leaf sibling, or a leaf sibling of one of its
 ancestors, as its contingency donor. The selector and authoritative backend
 validation must use the same eligible-target list. Missing/cyclic ancestry,
 non-leaf sources, and blocked sources, donors, or ancestry are ineligible.
-`instant_settlement` sources cannot request coverage. Self-destruct sources may
-request coverage for their final settlement before deletion. A donor cannot itself have a contingency donor,
+`instant_settlement` sources cannot request coverage. A donor cannot itself have a contingency donor,
 and a pipe already serving as a donor cannot request coverage. Several sources
 may share one donor, but contingency chains are prohibited.
 
@@ -85,16 +199,21 @@ deletion clears surviving references at finalization.
 
 For a source and eligible donor, in whole integer cents:
 
-- `demand = max(0, source.spent - source.capacity)`
+- `demand = max(0, source.spent - (source.fed + (source.pendingFedAdjustment ?? 0)))`
 - `available = max(0, donor.fed - donor.spent)`
 - `coverage = min(demand, available)`
 
-Negative capacity can represent historical debt, so coverage is not capped by
-current spending and can apply when spending is zero. Pending external payment
-adjustments do not increase donor availability.
+Demand is the shortfall in the source's [settlement balance](#d008-rule-execution-and-cap-update).
+It includes existing debt, even when spending is zero. An unused credit limit
+creates no claim. Payments and refunds made elsewhere offset the corresponding
+source spending. The donor can only provide current liquidity, excluding pending
+adjustments. Coverage never borrows on the donor's behalf.
 
-Coverage subtracts from source `spent` and adds to donor `spent` before applying
-the source's settlement rule. It does not additionally transfer `fed`. Original
+Both funding modes use this calculation. Subsequent automatic reconciliation
+can draw credit again on an automatic loan, even after coverage cleared its debt.
+
+Coverage subtracts from source `spent` and adds to donor `spent` before the
+source settles or passes its balances to its parent. Funding stays unchanged. Original
 expenses remain wholly attributed to the source in history and reporting;
 coverage is permanent, and subsequent refunds do not reclaim it.
 
@@ -104,10 +223,14 @@ integer-cent remainders go to ascending source IDs, independent of input order.
 The scheduler owns grouping by occurrence, priority, and donor; the allocator
 must not combine unrelated groups. Duplicate source claims are invalid.
 
-Recurring-settlement groups run in ascending occurrence date, then ascending priority.
-Coverage for the complete group is applied before its settlement rules, including
-a donor's own scheduled rule when it is in that group. Earlier groups consume
-liquidity before later groups; redistribution follows all scheduled rule effects.
+Recurring settlements run by ascending occurrence date. At the same occurrence,
+deeper pipes settle first, followed by ascending priority and pipe ID within
+each depth. This lets a parent settle the signed changes from its children
+along with its own balance. Redistribution follows all recurring rules.
+
+Claims on one donor at the same occurrence and priority share a single allocation
+across depths. Reserve those shares when the first matching group runs, before
+executing any rule in that group, including the donor's own settlement.
 A cron query page triggers a bounded account snapshot rather than limiting its
 claimants, so pagination cannot split a sharing group. Frozen accounting trees
 retain their due schedules without coverage or settlement writes.
@@ -130,7 +253,7 @@ changes by `value`.
 - Current-cycle liquidity is `fed - spent`, intentionally excluding the pending
   adjustment. Nonzero pending adjustment appears separately in detail statistics
   as an external settlement indicator, not extra current-cycle liquidity. The
-  pipe-detail "Remaining expected" statistic instead follows
+  pipe-detail remaining capacity statistic follows
   [D008 presentation](reporting.md#d008-presentation-statistics).
 - Pipe-tree projections aggregate pending adjustments;
   [deletion balances](deletion.md#d002-pipe-deletion-and-transaction-history) use them.
@@ -142,9 +265,16 @@ pending values are not reconstructed, because history does not record whether
 an effect crossed a rule boundary. New pipes write explicit zero; legacy pipes
 read as zero without a data reset or monetary backfill.
 
-When a leaf becomes a parent, settle its balance as
-`fed + (pendingFedAdjustment ?? 0) - spent`, then clear `spent` and
-`pendingFedAdjustment` before child allocation. Editing a legacy pay-by-transfer
+When a leaf gains its first child, its own capacity resets to zero and its
+children determine its total capacity. While it has children, the backend
+rejects edits that include capacity, even if the form opened while it was
+still a leaf. Older clients could save a nonzero capacity on a parent.
+Repair clears only that stored capacity, preserving leaf limits, balances
+and schedules without redistributing funding. [Funding mode](#funding-mode) determines
+where existing `fed` can move. The new parent keeps its own `spent` and
+`pendingFedAdjustment` until [settlement](#d020-childless-root-settlement).
+
+Editing a legacy pay-by-transfer
 transaction applies only its value difference under this model, preserving its
 pre-edit logical balance while making the new adjustment explicit. Reassigning
 roles follows the user-directed current-period corrections in
@@ -178,17 +308,16 @@ The contribution boundary accepts an optional exact current balance. Omitted,
 a positive contribution is added to the latest current balance. Supplied, it
 sets the aggregate tree balance to that value while the positive contribution
 still increases principal. Zero contribution is valid only with a changed exact
-current balance and creates no transaction history. Current corrections are not
-recorded separately. Aggregate corrections account for descendant liquidity
-before reconciliation so they do not create money.
+current balance. A current-only correction creates no transaction. Any resulting
+automatic allocations still appear in history. Aggregate corrections account
+for descendant liquidity before reconciliation so they do not create money.
 
 Growth is `(fed - contributedFed) / contributedFed * 100`: zero and positive
 growth are blue, negative growth is red, and growth is unavailable when
 principal is zero. Liquidity bars use principal as their baseline without
 modifying capacity; detail bars label it `contributed`. Boiler detail statistics
-omit "Remaining expected", an exception to [D008 presentation](reporting.md#d008-presentation-statistics).
-Spent-bar visibility follows the rule, not source type; childless boilers omit
-it through their automatic `instant_settlement` rule.
+show growth in place of remaining capacity. [D008 presentation](reporting.md#d008-presentation-statistics)
+owns detail bar visibility.
 
 `sourceType` and `contributedFed` remain optional persisted fields for existing
 data. Roots without `sourceType` are ordinary feeds. New roots write explicit
@@ -203,25 +332,30 @@ principal backfill is required for pre-boiler data.
 
 Status: Implemented
 
-A childless root always uses `instant_settlement`, without capacity-update options,
-so spending consolidates immediately. Other settlement behaviors belong to inner
-pipes, not root feeds or boilers. Existing roots are normalized without executing
-settlement or changing monetary fields. Root editors expose presentation, not
-opening balances, contributed principal, capacity, or rule selection. Adding the
-first child settles the former leaf under [D012](#d012-pay-by-transfer-liquidity-and-logical-spending)
-and clears its rule and rule options. Deletion finalization restores
-`instant_settlement` when deleting the final child makes a root childless.
-Nested pipes do not receive this topology-driven default. Roots with children are
-ruleless; intermediate pipes group and allocate money but cannot originate new
-expenses or transfers or execute a settlement rule of their own. Root parents can
-still receive money under the normal root transaction rules.
+A childless root uses `instant_settlement` without a capacity update. When a
+root loses its final child, deletion immediately consolidates the root's own
+and [inherited amounts](deletion.md#d002-pipe-deletion-and-transaction-history)
+into `fed`, clears spending and pending adjustments, and restores instant
+settlement. A non-root that loses its final child keeps its monthly schedule
+and can configure a different rule. Root editors expose presentation only.
+A root can still receive funding while it has children.
+
+Roots and intermediate pipes with children use a monthly `cron` settlement without a
+capacity update. The first occurrence is the next first of the month at 05:00 UTC.
+The [first-child transition](#d012-pay-by-transfer-liquidity-and-logical-spending)
+applies when a leaf becomes a parent. Parents cannot originate new expenses or
+transfers, configure their own rule, or request manual settlement. Scheduled
+settlement uses [the pipe's own values](#d008-rule-execution-and-cap-update).
+
+Repairing existing schedules preserves stored accounting and valid monthly
+deadlines, including overdue ones. Schedule repair never settles a balance.
 
 ## D022: Self-destruct Rules
 
 Status: Implemented
 
-Self-destruct is a rule for childless, non-root pipes. It tracks spending without
-automatic settlement until its final settlement and scheduled deletion. It has a deletion date, no
+Self-destruct is a rule for childless, non-root pipes. It tracks spending
+until scheduled deletion without settling it. It has a deletion date, no
 capacity update, and no manual rule-execution action. The server normalizes the
 selected UTC date to 05:00 UTC and requires that instant to be strictly in the
 future when configuring or changing the rule.
@@ -244,15 +378,22 @@ Progress is elapsed time over the stored duration, clamped to zero through one;
 it stays full while an overdue deletion is pending. One focused list clock
 updates its timed icons once per minute.
 
-The daily 06:00 UTC rule workflow processes recurring settlement before scanning
-due self-destruct deadlines through the existing rule/date index. Each due pipe first
-applies eligible contingency coverage, then settles, then enters
-the [D002 deletion job](deletion.md#d002-pipe-deletion-and-transaction-history)
-with history preservation enabled. Settlement and deletion planning/freezing are
-atomic; the deletion balance uses the post-coverage, post-settlement snapshot.
-Insufficient coverage does not prevent deletion: remaining money or debt returns
-to the owner under the normal deletion policy. The final settlement and any donor
-coverage are retained in history. Delayed executions run after the deadline.
+The daily 05:00 UTC workflow uses one execution clock through pagination,
+settlement and automatic deletion. Each account waits for its own
+[monthly capture](reporting.md#d016-monthly-spending-statistics) when due.
+Individual rule dates and intervals still determine which pipes run.
+Recurring settlements wait in a tree with due self-destructs. Other unfrozen
+trees can proceed independently. Due deletions
+run in deadline order, breaking ties by deepest pipe, then ascending priority
+and ID. After the last deletion, recurring rules use the original execution
+clock and the surviving balances. Each due self-destruct applies eligible
+contingency coverage and freezes the resulting amounts in the
+[D002 deletion job](deletion.md#d002-pipe-deletion-and-transaction-history)
+in one mutation. Coverage moves spending to the donor. The remaining spending,
+funding and pending adjustments pass separately to the owner, even when
+coverage falls short. [History](events.md#settlement-outcomes) records any
+coverage and retains the original transactions. Delayed executions run
+after the deadline.
 Automatic deletions are serialized per account and resume after deletion
 completion, preserving planned balances without busy-retrying frozen trees.
 The retained creation event becomes the ordinary deleted-pipe archive described

@@ -1,9 +1,106 @@
-import { validateTransactionAmount } from "../money/money";
-import type { FinancialEvent, HistoryEvent, HistoryOperation, PaymentTransactionEvent, SettlementBalance } from "./types";
+import { MAX_AMOUNT, validateTransactionAmount } from "../money/money";
+import { retainedSettlementFunding } from "../pipes/pipes";
+import type {
+  AllocationEvent, FinancialEvent, HistoryEvent, HistoryOperation, PaymentTransactionEvent,
+  SettlementBalance, SettlementCoverage, SettlementCoverageEvent, SettlementEvent, SettlementParentTransfer,
+} from "./types";
+
+export function isFinancialEvent<T extends { type: HistoryEvent["type"] }>(
+  event: T,
+): event is Extract<T, { type: FinancialEvent["type"] }> {
+  return event.type === "feed" || event.type === "transaction" ||
+    event.type === "third_party_transaction" || event.type === "transfer";
+}
+
+type AllocationPerspective = Pick<AllocationEvent, "id" | "operationId" | "pipeId" | "targetPipeId" | "amountCents"> & (
+  | { type: "allocation" }
+  | { type: "automatic_allocation"; sequence: number; reconciliationId?: string }
+);
+
+export function isValidAllocationPerspective(event: AllocationPerspective) {
+  const { id, operationId, pipeId, targetPipeId, amountCents } = event;
+  if (pipeId === targetPipeId || !targetPipeId || !Number.isSafeInteger(amountCents) ||
+      (id === operationId ? amountCents >= 0 : amountCents <= 0)) return false;
+  if (event.type === "allocation") return Math.abs(amountCents) <= MAX_AMOUNT;
+
+  // An automatic movement can aggregate more than a single user-entered amount.
+  if (event.sequence === 0) return event.reconciliationId === undefined;
+  return Number.isSafeInteger(event.sequence) && event.sequence > 0 &&
+    !!event.reconciliationId && event.reconciliationId !== operationId;
+}
+
+function sameAllocation(a: AllocationEvent, b: AllocationEvent) {
+  if (a.type === "allocation") return b.type === "allocation" && a.description === b.description;
+  return b.type === "automatic_allocation" && a.sequence === b.sequence && a.reconciliationId === b.reconciliationId;
+}
 
 function sameBalance(a: SettlementBalance, b: SettlementBalance): boolean {
   return (["capacity", "fed", "spent", "pendingFedAdjustment"] as const).every(field =>
     Number.isSafeInteger(a[field]) && a[field] === b[field]);
+}
+
+export function shouldRecordSettlement(
+  { cause, before, after, parentTransfer, coverage }: Pick<SettlementEvent, "cause" | "before" | "after" | "parentTransfer" | "coverage">,
+): boolean {
+  return cause === "manual" || !!parentTransfer || !!coverage || !sameBalance(before, after);
+}
+
+export function isValidSettlementParentTransfer({ amountCents, pipeId }: SettlementParentTransfer): boolean {
+  return pipeId.length > 0 && Number.isSafeInteger(amountCents) && amountCents !== 0;
+}
+
+function sameParentTransfer(a?: SettlementParentTransfer, b?: SettlementParentTransfer) {
+  return a?.pipeId === b?.pipeId && a?.amountCents === b?.amountCents && a?.name === b?.name && a?.icon === b?.icon;
+}
+
+function assertParentTransfer({ parentTransfer, pipeId, cause, before, after, coverage }: SettlementEvent) {
+  if (parentTransfer === undefined) return;
+  const coveredSpent = before.spent - (coverage?.amountCents ?? 0);
+  const funded = before.fed + before.pendingFedAdjustment;
+  const balance = funded - coveredSpent;
+  const retained = retainedSettlementFunding(balance, after.capacity);
+  if (!isValidSettlementParentTransfer(parentTransfer) ||
+      cause === "self_destruct" ||
+      parentTransfer.pipeId === pipeId || parentTransfer.pipeId === coverage?.pipeId ||
+      ![coveredSpent, funded, balance, after.capacity].every(Number.isSafeInteger) ||
+      parentTransfer.amountCents !== balance - retained ||
+      after.fed !== retained || after.spent !== 0 || after.pendingFedAdjustment !== 0) {
+    throw new Error("Invalid settlement parent transfer");
+  }
+}
+
+function matchesPerspective(entry: SettlementEvent | SettlementCoverageEvent, snapshot: SettlementCoverage) {
+  return entry.pipeId === snapshot.pipeId && entry.name === snapshot.name && entry.icon === snapshot.icon &&
+    sameBalance(entry.before, snapshot.before) && sameBalance(entry.after, snapshot.after);
+}
+
+/** Complete operations require both perspectives of coverage, even though either can appear alone on a page. */
+function resolveSettlementOperation<PipeId extends string, EventId extends string>(
+  event: SettlementEvent<PipeId, EventId> | SettlementCoverageEvent<PipeId, EventId>,
+  events: readonly HistoryEvent<PipeId, EventId>[],
+): HistoryOperation<PipeId, EventId> {
+  if (event.type === "settlement_coverage") throw new Error("Coverage requires a canonical settlement");
+  assertParentTransfer(event);
+  const { coverage, ...settlement } = event;
+  if (!coverage) {
+    if (events.length !== 1) throw new Error("Invalid history operation");
+    return { canonicalEvent: settlement };
+  }
+
+  // Coverage aggregates debt and liquidity, so the individual transaction limit does not apply.
+  if (!Number.isSafeInteger(coverage.amountCents) || coverage.amountCents <= 0) {
+    throw new Error("Coverage requires positive safe integer cents");
+  }
+  const counterpart = events.find(entry => entry.id !== event.id);
+  const expectedDonorAfter = { ...coverage.before, spent: coverage.before.spent + coverage.amountCents };
+  if (counterpart?.type !== "settlement_coverage" || counterpart.pipeId === event.pipeId ||
+      counterpart.cause !== event.cause || counterpart.coverage.amountCents !== coverage.amountCents ||
+      !sameParentTransfer(event.parentTransfer, counterpart.parentTransfer) ||
+      !matchesPerspective(counterpart, coverage) || !matchesPerspective(event, counterpart.coverage) ||
+      !sameBalance(coverage.after, expectedDonorAfter)) {
+    throw new Error("Invalid settlement coverage counterpart");
+  }
+  return { canonicalEvent: { ...settlement, coverage }, counterpart };
 }
 
 function isPaymentTransactionEvent<PipeId extends string, EventId extends string>(
@@ -38,30 +135,24 @@ export function historyOperationFromEvents<PipeId extends string, EventId extend
     throw new Error("Inconsistent operation identity");
   }
   for (const entry of events) {
-    if (entry.type !== "pipe_creation" && entry.type !== "pipe_deletion" && entry.type !== "settlement" && entry.type !== "settlement_coverage") {
+    if (isFinancialEvent(entry)) {
       validateTransactionAmount(entry.value, entry.type === "feed" ? "feed" : "transaction");
     }
   }
-  const counterpart = events.find((entry) => entry.id !== event.id);
-  if (event.type === "settlement" && event.coverage) {
-    const coverage = event.coverage;
-    // Coverage aggregates debt and liquidity; it is not an individual transaction.
-    if (!Number.isSafeInteger(coverage.amountCents) || coverage.amountCents <= 0) {
-      throw new Error("Coverage requires positive safe integer cents");
-    }
-    if (counterpart?.type !== "settlement_coverage" || counterpart.pipeId !== event.coverage.pipeId ||
-      counterpart.coverage.pipeId !== event.pipeId || counterpart.cause !== event.cause ||
-      counterpart.coverage.amountCents !== coverage.amountCents || event.pipeId === counterpart.pipeId ||
-      counterpart.name !== coverage.name || counterpart.icon !== coverage.icon ||
-      counterpart.coverage.name !== event.name || counterpart.coverage.icon !== event.icon ||
-      !sameBalance(counterpart.before, coverage.before) || !sameBalance(counterpart.after, coverage.after) ||
-      !sameBalance(event.before, counterpart.coverage.before) || !sameBalance(event.after, counterpart.coverage.after) ||
-      !sameBalance(coverage.after, { ...coverage.before, spent: coverage.before.spent + coverage.amountCents })) {
-      throw new Error("Invalid settlement coverage counterpart");
-    }
-    return { canonicalEvent: { ...event, coverage: event.coverage }, counterpart };
+  if (event.type === "settlement" || event.type === "settlement_coverage") {
+    return resolveSettlementOperation(event, events);
   }
-  if (event.type === "settlement_coverage") throw new Error("Coverage requires a canonical settlement");
+  const counterpart = events.find((entry) => entry.id !== event.id);
+  if (event.type === "allocation" || event.type === "automatic_allocation") {
+    if (counterpart?.type !== event.type || !isValidAllocationPerspective(event) ||
+        counterpart.amountCents !== -event.amountCents || !sameAllocation(event, counterpart) ||
+        counterpart.pipeId !== event.targetPipeId || counterpart.targetPipeId !== event.pipeId ||
+        counterpart.name !== event.targetName || counterpart.targetName !== event.name ||
+        counterpart.icon !== event.targetIcon || counterpart.targetIcon !== event.icon) {
+      throw new Error("Invalid allocation counterpart");
+    }
+    return { canonicalEvent: event, counterpart };
+  }
   if (event.type === "transfer") {
     if (counterpart?.type !== "transfer") {
       throw new Error("Operation requires a transfer counterpart");
@@ -81,10 +172,6 @@ export function historyOperationFromEvents<PipeId extends string, EventId extend
   }
   if (isPaymentTransactionEvent(event)) {
     throw new Error("Operation requires a counterpart");
-  }
-  if (event.type === "settlement") {
-    const { coverage: _coverage, ...settlement } = event;
-    return { canonicalEvent: settlement };
   }
   return { canonicalEvent: event };
 }

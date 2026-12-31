@@ -43,6 +43,27 @@ export type TransferEvent<PipeId extends string = string, EventId extends string
     targetPipeId: PipeId;
   };
 
+export type AllocationEvent<PipeId extends string = string, EventId extends string = string> =
+  EventIdentity<PipeId, EventId> & {
+    name: string;
+    icon: string;
+    targetPipeId: PipeId;
+    targetName: string;
+    targetIcon: string;
+    /** Signed change to this pipe’s own funding for this movement. */
+    amountCents: number;
+    title?: never;
+    value?: never;
+  } & (
+    | { type: "allocation"; description?: string }
+    | {
+      type: "automatic_allocation";
+      sequence: number;
+      /** The first movement uses its own operation ID. Later movements reference that ID. */
+      reconciliationId?: EventId;
+    }
+  );
+
 type PipeLifecycleFields<PipeId extends string> = {
   name: string;
   icon: string;
@@ -75,6 +96,13 @@ export type SettlementBalance = {
   spent: number;
   pendingFedAdjustment: number;
 };
+export type SettlementParentTransfer<PipeId extends string = string> = {
+  /** Signed change to the parent's funding before redistribution. */
+  amountCents: number;
+  pipeId: PipeId;
+  name: string;
+  icon: string;
+};
 export type SettlementCoverage<PipeId extends string = string> = {
   amountCents: number;
   pipeId: PipeId;
@@ -87,6 +115,7 @@ export type SettlementEvent<PipeId extends string = string, EventId extends stri
   EventIdentity<PipeId, EventId> & {
     type: "settlement";
     coverage?: SettlementCoverage<PipeId>;
+    parentTransfer?: SettlementParentTransfer<PipeId>;
     name: string;
     icon: string;
     cause: SettlementCause;
@@ -104,6 +133,7 @@ export type SettlementCoverageEvent<PipeId extends string = string, EventId exte
 
 export type HistoryEvent<PipeId extends string = string, EventId extends string = string> =
   | FinancialEvent<PipeId, EventId>
+  | AllocationEvent<PipeId, EventId>
   | PipeLifecycleEvent<PipeId, EventId>
   | SettlementEvent<PipeId, EventId>
   | SettlementCoverageEvent<PipeId, EventId>;
@@ -121,6 +151,10 @@ export type HistoryOperation<PipeId extends string = string, EventId extends str
   | {
     canonicalEvent: SettlementEvent<PipeId, EventId> & { coverage: SettlementCoverage<PipeId> };
     counterpart: SettlementCoverageEvent<PipeId, EventId>;
+  }
+  | {
+    canonicalEvent: AllocationEvent<PipeId, EventId>;
+    counterpart: AllocationEvent<PipeId, EventId>;
   }
   | {
     canonicalEvent: TransferEvent<PipeId, EventId>;

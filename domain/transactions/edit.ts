@@ -1,7 +1,7 @@
 import type { TransactionStructure } from "./structure";
 import { transactionAccountingEffects } from "./accounting";
 
-export type TransactionEditDelta<PipeId> = {
+export type TransactionAccountingDelta<PipeId> = {
   pipeId: PipeId;
   fedDelta: number;
   spentDelta: number;
@@ -9,15 +9,15 @@ export type TransactionEditDelta<PipeId> = {
   contributedFedDelta: number;
 };
 
-export type TransactionEditPlan<PipeId> = {
-  deltas: TransactionEditDelta<PipeId>[];
+export type TransactionAccountingPlan<PipeId> = {
+  deltas: TransactionAccountingDelta<PipeId>[];
   affectedPipeIds: PipeId[];
 };
 
 function accountingDeltas<PipeId extends string>(
   structure: TransactionStructure<PipeId>,
   value: number,
-): TransactionEditDelta<PipeId>[] {
+): TransactionAccountingDelta<PipeId>[] {
   const unchanged = {
     spentDelta: 0,
     pendingFedAdjustmentDelta: 0,
@@ -89,18 +89,26 @@ function accountingDeltas<PipeId extends string>(
   }
 }
 
+export function planExpenseCreation<PipeId extends string>(
+  structure: Extract<TransactionStructure<PipeId>, { type: "expense" | "payByTransfer" }>,
+  value: number,
+): TransactionAccountingPlan<PipeId> {
+  const deltas = accountingDeltas(structure, value);
+  return { deltas, affectedPipeIds: deltas.map(delta => delta.pipeId) };
+}
+
 export function planTransactionEdit<PipeId extends string>(
   previousStructure: TransactionStructure<PipeId>,
   previousValue: number,
   currentStructure: TransactionStructure<PipeId>,
   currentValue: number,
   options: { invalidPreviousPipeIds?: readonly PipeId[]; applyReplacementEffects?: boolean } = {},
-): TransactionEditPlan<PipeId> {
-  const deltas = new Map<PipeId, TransactionEditDelta<PipeId>>();
+): TransactionAccountingPlan<PipeId> {
+  const deltas = new Map<PipeId, TransactionAccountingDelta<PipeId>>();
   const affectedPipeIds = new Set<PipeId>();
   const invalidIds = new Set(options.invalidPreviousPipeIds ?? []);
 
-  function add(delta: TransactionEditDelta<PipeId>, multiplier: 1 | -1) {
+  function add(delta: TransactionAccountingDelta<PipeId>, multiplier: 1 | -1) {
     const existing = deltas.get(delta.pipeId) ?? {
       pipeId: delta.pipeId,
       fedDelta: 0,
@@ -163,6 +171,6 @@ export function planTransactionEdit<PipeId extends string>(
 export function planTransactionDeletion<PipeId extends string>(
   structure: TransactionStructure<PipeId>,
   value: number,
-): TransactionEditPlan<PipeId> {
+): TransactionAccountingPlan<PipeId> {
   return planTransactionEdit(structure, value, structure, 0);
 }

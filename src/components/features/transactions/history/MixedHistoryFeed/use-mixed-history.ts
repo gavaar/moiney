@@ -16,7 +16,9 @@ export function useMixedHistory(filters: HistoryFilters = {}, options: { enabled
   const catalogKey = allPipes?.map(pipe => [pipe.id, pipe.name, pipe.icon, pipe.deletionJobId].join(":" )).join("|");
   const filterKey = JSON.stringify(filters);
   const stableFilters = useMemo(() => JSON.parse(filterKey) as HistoryFilters, [filterKey]);
-  const unfiltered = filters.fromDate === undefined && filters.toDate === undefined && !filters.title?.trim() && !filters.pipeIds?.length;
+  const needsPages = filters.fromDate !== undefined || filters.toDate !== undefined ||
+    !!filters.title?.trim() || !!filters.allocations;
+  const unfiltered = !needsPages && !filters.pipeIds?.length;
   const cache = useRef(eventHistory);
   useEffect(() => { cache.current = eventHistory; }, [eventHistory]);
   const [revision, setRevision] = useState(0);
@@ -99,7 +101,7 @@ export function useMixedHistory(filters: HistoryFilters = {}, options: { enabled
       let entries: HistoryEntry[];
       let hasMore = false;
       if (options.recent) {
-        if (!stableFilters.title?.trim() && stableFilters.fromDate === undefined && stableFilters.toDate === undefined) {
+        if (!needsPages) {
           entries = await readLatestEvents(client, stableFilters, deletedPipes, () => active);
         } else {
           entries = [];
@@ -129,7 +131,7 @@ export function useMixedHistory(filters: HistoryFilters = {}, options: { enabled
     void load().catch(() => { if (active) { failed = true; patch({ isLoading: false, isRefreshing: false, error: "Unable to load history." }); } })
       .finally(() => { if (active) busy = false; });
     return () => { scope.cancel(); if (request.current === scope) request.current = null; };
-  }, [client, enabled, accountKey, stableFilters, filterKey, catalogKey, mutationVersion, revision, options.recent, requestKey, unfiltered, mergeEventHead, appendEventHistory, deletionCatalogKey]);
+  }, [client, enabled, accountKey, stableFilters, filterKey, catalogKey, mutationVersion, revision, options.recent, requestKey, needsPages, unfiltered, mergeEventHead, appendEventHistory, deletionCatalogKey]);
 
   const loadMore = useCallback(() => { if (state.hasMore && !state.error) request.current?.more(); }, [state.hasMore, state.error]);
   const refresh = useCallback(() => setRevision(value => value + 1), [setRevision]);

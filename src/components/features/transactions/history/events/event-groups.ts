@@ -1,9 +1,12 @@
 import type { Id } from "@convex/_generated/dataModel";
-import { recognizedHistoryEntries, type HistoryEntry } from "./event-types";
+import { projectHistoryEntries, type FinancialOperation } from "./event-operations";
+import type { HistoryEntry } from "./event-types";
 
 export type { HistoryEntry } from "./event-types";
-type FinancialEntry = Extract<HistoryEntry, { title: string }>;
+export type { FinancialOperation } from "./event-operations";
 type LifecycleEntry = Extract<HistoryEntry, { type: "pipe_creation" | "pipe_deletion" }>;
+export type AllocationEntry = Extract<HistoryEntry, { type: "allocation" | "automatic_allocation" }>;
+type AutomaticMovement = Extract<AllocationEntry, { type: "automatic_allocation" }>;
 export type SettlementEntry = Extract<HistoryEntry, { type: "settlement" | "settlement_coverage" }>;
 
 /** Each stored perspective is self-contained, including on a mirror-only page. */
@@ -40,14 +43,11 @@ export function collapseSettlementPerspectives(entries: readonly HistoryEntry[],
   return result;
 }
 
-type Operation<Entry = FinancialEntry> = Entry extends FinancialEntry
-  ? Omit<Entry, "id" | "operationId"> & { id: Id<"events">; entries: FinancialEntry[] }
-  : never;
-export type FinancialOperation = Operation;
-
 export type EventHistoryRow =
   | { kind: "operation"; id: Id<"events">; operation: FinancialOperation }
   | { kind: "lifecycle"; id: Id<"events">; event: LifecycleEntry }
+  | { kind: "allocation"; id: Id<"events">; event: AllocationEntry }
+  | { kind: "reconciliation"; id: Id<"events">; movements: AutomaticMovement[]; latestDate: number; createdAt: number }
   | { kind: "settlement"; id: Id<"events">; event: SettlementEntry }
   | {
     kind: "group";
@@ -62,41 +62,9 @@ export type EventHistoryRow =
     visiblePipeIds: Id<"pipes">[];
   };
 
-function operationFromEntries(entries: FinancialEntry[]): FinancialOperation {
-  const representative = entries.find(entry => entry.id === entry.operationId) ?? entries[0];
-  const { id, operationId, ...snapshot } = representative;
-  if (representative.type === "transaction" && representative.targetPipeId !== undefined) {
-    return {
-      ...snapshot,
-      id: operationId,
-      type: "third_party_transaction",
-      pipeId: representative.targetPipeId,
-      targetPipeId: representative.pipeId,
-      value: -representative.value,
-      entries,
-    };
-  }
-  if (representative.type === "transfer" && id !== operationId) {
-    return {
-      ...snapshot,
-      id: operationId,
-      type: "transfer",
-      pipeId: representative.targetPipeId,
-      targetPipeId: representative.pipeId,
-      value: -representative.value,
-      entries,
-    };
-  }
-  return { ...snapshot, id: operationId, entries };
-}
-
 function participatingPipes(operation: FinancialOperation): Id<"pipes">[] {
   return operation.type !== "feed" && operation.targetPipeId !== undefined
     ? [operation.pipeId, operation.targetPipeId] : [operation.pipeId];
-}
-
-function compareOperations(first: FinancialOperation, second: FinancialOperation) {
-  return second.occurredAt - first.occurredAt || second.createdAt - first.createdAt || second.id.localeCompare(first.id);
 }
 
 function groupKey(operation: FinancialOperation) {
@@ -107,7 +75,7 @@ function groupKey(operation: FinancialOperation) {
 }
 
 function rowOrder(row: EventHistoryRow) {
-  if (row.kind === "group") return { date: row.latestDate, createdAt: row.createdAt };
+  if ("latestDate" in row) return { date: row.latestDate, createdAt: row.createdAt };
   const entry = row.kind === "operation" ? row.operation : row.event;
   return { date: entry.occurredAt, createdAt: entry.createdAt };
 }
@@ -118,10 +86,10 @@ export function groupHistoryEvents(
   visiblePipeIds?: readonly Id<"pipes">[],
 ): EventHistoryRow[] {
   const scope = visiblePipeIds === undefined ? undefined : new Set(visiblePipeIds);
-  const uniqueEntries = new Map(collapseSettlementPerspectives(recognizedHistoryEntries(entries), visiblePipeIds).map(entry => [entry.id, entry]));
-  const operations = new Map<Id<"events">, FinancialEntry[]>();
+  const { operations, otherEntries } = projectHistoryEntries(entries);
+  const allocations = new Map<Id<"events">, AllocationEntry>();
   const rows: EventHistoryRow[] = [];
-  for (const entry of uniqueEntries.values()) {
+  for (const entry of collapseSettlementPerspectives(otherEntries, visiblePipeIds)) {
     if (entry.type === "pipe_creation" || entry.type === "pipe_deletion") {
       if (!scope || scope.has(entry.pipeId)) rows.push({ kind: "lifecycle", id: entry.operationId, event: entry });
       continue;
@@ -130,14 +98,37 @@ export function groupHistoryEvents(
       if (!scope || scope.has(entry.pipeId)) rows.push({ kind: "settlement", id: entry.operationId, event: entry });
       continue;
     }
-    const members = operations.get(entry.operationId);
-    if (members) members.push(entry);
-    else operations.set(entry.operationId, [entry]);
+    if (entry.type === "allocation" || entry.type === "automatic_allocation") {
+      if (scope && !scope.has(entry.pipeId) && !scope.has(entry.targetPipeId)) continue;
+      if (entry.id === entry.operationId || !allocations.has(entry.operationId)) allocations.set(entry.operationId, entry);
+    }
+  }
+
+  const runs = new Map<Id<"events">, AutomaticMovement[]>();
+  for (const [id, event] of allocations) {
+    if (event.type === "allocation") {
+      rows.push({ kind: "allocation", id, event });
+      continue;
+    }
+    // A partial page can start mid-run, even when the first pair no longer exists.
+    const runId = event.reconciliationId ?? id;
+    const movements = runs.get(runId);
+    if (movements) movements.push(event);
+    else runs.set(runId, [event]);
+  }
+  for (const [id, movements] of runs) {
+    movements.sort((a, b) => a.sequence - b.sequence);
+    rows.push({
+      kind: "reconciliation",
+      id,
+      movements,
+      latestDate: movements[0].occurredAt,
+      createdAt: Math.max(...movements.map(event => event.createdAt)),
+    });
   }
 
   const groups = new Map<string, FinancialOperation[]>();
-  for (const members of operations.values()) {
-    const operation = operationFromEntries(members);
+  for (const operation of operations) {
     if (scope && !participatingPipes(operation).some(pipeId => scope.has(pipeId))) continue;
     const key = groupKey(operation);
     const group = groups.get(key);
@@ -146,7 +137,6 @@ export function groupHistoryEvents(
   }
 
   for (const [id, members] of groups) {
-    members.sort(compareOperations);
     const latest = members[0];
     if (members.length === 1) {
       rows.push({ kind: "operation", id: latest.id, operation: latest });

@@ -1,24 +1,33 @@
+import { assertAmountLimit } from "../money";
+import { availableFunding, settlementBalance } from "./pipes";
 import type { PipeRule } from "./rules";
 
-type CoverageSource = { capacity: number; spent: number; rule?: PipeRule };
+type CoverageSource = { fed: number; spent: number; pendingFedAdjustment?: number; rule?: PipeRule };
 type CoverageDonor = { fed: number; spent: number };
 
-function cents(value: number): number {
-  if (!Number.isSafeInteger(value)) throw new Error("Coverage requires safe integer cents");
-  return value;
+/** External payments offset source spending at settlement, but do not fund a donor. */
+export function fundingShortfall(source: CoverageSource): number {
+  return Math.max(0, -settlementBalance(source));
 }
 
 function demand(source: CoverageSource): number {
-  const shortfall = cents(cents(source.spent) - cents(source.capacity));
-  return source.rule === "instant_settlement" ? 0 : Math.max(0, shortfall);
-}
-
-function availableFunding(donor: CoverageDonor): number {
-  return Math.max(0, cents(cents(donor.fed) - cents(donor.spent)));
+  const shortfall = fundingShortfall(source);
+  return source.rule === "instant_settlement" ? 0 : shortfall;
 }
 
 export function calculateContingencyCoverage(source: CoverageSource, donor: CoverageDonor): number {
   return Math.min(demand(source), availableFunding(donor));
+}
+
+/** An allocated share can exceed the transaction limit. Both resulting spending balances must fit. */
+export function applyAllocatedCoverage(
+  source: { spent: number },
+  donor: { spent: number },
+  amountCents: number,
+) {
+  const donorSpent = assertAmountLimit(donor.spent + amountCents);
+  const sourceSpent = assertAmountLimit(source.spent - amountCents);
+  return { sourceSpent, donorSpent };
 }
 
 export type ContingencyClaim<PipeId extends string> = CoverageSource & { sourceId: PipeId };

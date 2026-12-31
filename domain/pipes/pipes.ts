@@ -1,7 +1,32 @@
+import { assertSafeAmount } from "../money";
 import { computeCronNextDate, type CronUnit } from "../scheduling";
 import type { PipeRule } from "./rules";
 
-export type PipeRuleState = {
+export type FundingMode = "manual" | "automatic";
+
+type CurrentBalances = { fed: number; spent: number };
+
+/** Pending adjustments only offset spending once the pipe settles. */
+export function currentBalance({ fed, spent }: CurrentBalances): number {
+  return assertSafeAmount(assertSafeAmount(fed) - assertSafeAmount(spent));
+}
+
+export function availableFunding(pipe: CurrentBalances): number {
+  return Math.max(0, currentBalance(pipe));
+}
+
+export function outstandingDebt(pipe: CurrentBalances): number {
+  return Math.max(0, -currentBalance(pipe));
+}
+
+/** Inner pipes created before funding modes always reconciled with their parent. */
+export function pipeFundingMode(pipe: { parentId?: string; fundingMode?: FundingMode }) {
+  if (pipe.parentId === undefined) return undefined;
+  return pipe.fundingMode ?? "automatic";
+}
+
+export type PipeRuleState<TPipeId extends string = string> = {
+  parentId?: TPipeId;
   fed: number;
   spent: number;
   pendingFedAdjustment?: number;
@@ -15,27 +40,49 @@ export type PipeRuleState = {
 export type PipeRulePatch = {
   fed: number;
   spent: 0;
+  balancePeriodStart?: number;
   pendingFedAdjustment?: 0;
   capacity?: number;
   cronNextDate?: number;
 };
 
-export function calculatePipeRulePatch(
-  pipe: PipeRuleState,
-  opts: { now: number; capUpdateValue?: number },
-): PipeRulePatch {
-  const patch: PipeRulePatch = {
-    fed: pipe.fed + (pipe.pendingFedAdjustment ?? 0) - pipe.spent,
-    spent: 0,
-  };
+export function settlementBalance({ fed, spent, pendingFedAdjustment = 0 }: Pick<PipeRuleState, "fed" | "spent" | "pendingFedAdjustment">): number {
+  const funded = assertSafeAmount(assertSafeAmount(fed) + assertSafeAmount(pendingFedAdjustment));
+  return assertSafeAmount(funded - assertSafeAmount(spent));
+}
+
+/** A child retains the part of its balance between zero and its signed capacity. */
+export function retainedSettlementFunding(balance: number, capacity: number): number {
+  const lower = Math.min(0, capacity);
+  const upper = Math.max(0, capacity);
+  return Math.min(upper, Math.max(lower, balance));
+}
+
+/** Settle once after coverage. Only scheduled runs supply a due count to repeat the capacity credit. */
+export function calculatePipeSettlement<TPipeId extends string>(
+  pipe: PipeRuleState<TPipeId>,
+  opts: { now: number; occurrences?: number },
+) {
+  if (pipe.rule === "self_destruct") throw new Error("Self-destruct requires deletion instead of settlement");
+  const balance = settlementBalance(pipe);
+  const { capUpdateValue, parentId } = pipe;
+  let capacity = assertSafeAmount(pipe.capacity);
+  if (capUpdateValue !== undefined) {
+    const credit = assertSafeAmount(capUpdateValue * (opts.occurrences ?? 1));
+    const remaining = assertSafeAmount(capacity - pipe.spent);
+    capacity = assertSafeAmount(remaining + credit);
+  }
+
+  const fed = parentId === undefined ? balance : retainedSettlementFunding(balance, capacity);
+  const fedDelta = balance - fed;
+  const parentTransfer = parentId !== undefined && fedDelta !== 0 ? { parentId, fedDelta } : undefined;
+  const patch: PipeRulePatch = { fed, spent: 0 };
+  // Inner pipes can switch to a timed rule without resetting their tracked spending.
+  if (parentId !== undefined) patch.balancePeriodStart = opts.now;
+  if (capUpdateValue !== undefined) patch.capacity = capacity;
 
   if (pipe.pendingFedAdjustment !== undefined) {
     patch.pendingFedAdjustment = 0;
-  }
-
-  const capUpdateValue = pipe.rule === "self_destruct" ? undefined : opts.capUpdateValue ?? pipe.capUpdateValue;
-  if (capUpdateValue != null) {
-    patch.capacity = pipe.capacity - pipe.spent + capUpdateValue;
   }
 
   if (pipe.rule === "cron" && pipe.cronInterval && pipe.cronNextDate != null) {
@@ -47,73 +94,58 @@ export function calculatePipeRulePatch(
     );
   }
 
-  return patch;
+  return { patch, parentTransfer };
 }
 
-export function splitEvenly<TPipeId extends string>(
-  children: { id: TPipeId; capacity?: number; fed?: number }[],
-  budget: number,
-): { childId: TPipeId; amount: number }[] {
-  if (budget === 0 || children.length === 0) return [];
+type FundingTarget<Id extends string> = { id: Id; capacity?: number; fed?: number };
 
-  if (budget < 0) {
-    const share = Math.trunc(budget / children.length);
-    const remainder = budget - share * children.length;
+function safeCents(amount: bigint) {
+  return assertSafeAmount(Number(amount));
+}
+
+function targetShortfall({ capacity = 0, fed = 0 }: FundingTarget<string>) {
+  const difference = BigInt(assertSafeAmount(capacity)) - BigInt(assertSafeAmount(fed));
+  return difference > 0n ? difference : 0n;
+}
+
+export function splitEvenly<Id extends string>(children: FundingTarget<Id>[], budget: number) {
+  return splitShortfalls(
+    children.map(child => ({ id: child.id, shortfall: targetShortfall(child) })),
+    BigInt(assertSafeAmount(budget)),
+  );
+}
+
+function splitShortfalls<Id extends string>(
+  children: { id: Id; shortfall: bigint }[],
+  budget: bigint,
+): { childId: Id; amount: number }[] {
+  if (budget === 0n || children.length === 0) return [];
+
+  if (budget < 0n) {
+    const count = BigInt(children.length);
+    const share = budget / count;
+    const remainder = Number(-budget % count);
     return children.map((child, index) => ({
       childId: child.id,
-      amount: share + (index < Math.abs(remainder) ? -1 : 0),
+      amount: safeCents(share - (index < remainder ? 1n : 0n)),
     }));
   }
 
-  const withShortfall = children.map((c) => ({
-    id: c.id,
-    shortfall:
-      c.capacity !== undefined
-        ? Math.max(0, c.capacity - (c.fed ?? 0))
-        : Infinity,
-  }));
-  withShortfall.sort((a, b) => a.shortfall - b.shortfall);
-
-  const allocations = new Map<TPipeId, number>();
+  const sorted = [...children].sort((a, b) => a.shortfall < b.shortfall ? -1 : a.shortfall > b.shortfall ? 1 : 0);
+  const allocations: { childId: Id; amount: number }[] = [];
   let remaining = budget;
-  let eligible = withShortfall.filter((child) => child.shortfall > 0);
-
-  while (remaining > 0 && eligible.length > 0) {
-    const fairShare = Math.floor(remaining / eligible.length);
-    if (fairShare === 0) {
-      for (const child of eligible.slice(0, remaining)) {
-        allocations.set(child.id, (allocations.get(child.id) ?? 0) + 1);
-      }
-      break;
-    }
-
-    const capped = eligible.find(
-      (child) => child.shortfall - (allocations.get(child.id) ?? 0) < fairShare,
-    );
-    if (capped) {
-      allocations.set(
-        capped.id,
-        (allocations.get(capped.id) ?? 0) + capped.shortfall,
-      );
-      remaining -= capped.shortfall;
-      eligible = eligible.filter((child) => child.id !== capped.id);
-      continue;
-    }
-
-    const baseAllocated = fairShare * eligible.length;
-    remaining -= baseAllocated;
-    for (const child of eligible) {
-      allocations.set(child.id, (allocations.get(child.id) ?? 0) + fairShare);
-    }
-    eligible = eligible.filter(
-      (child) => child.shortfall > (allocations.get(child.id) ?? 0),
-    );
+  // Fill the smallest shortfalls first. Rounding up gives earlier children
+  // the remainder cents, and each child receives at most its shortfall.
+  for (let i = 0; i < sorted.length && remaining > 0n; i++) {
+    const { id, shortfall } = sorted[i];
+    const count = BigInt(sorted.length - i);
+    const share = (remaining + count - 1n) / count;
+    const amount = shortfall < share ? shortfall : share;
+    if (amount === 0n) continue;
+    allocations.push({ childId: id, amount: safeCents(amount) });
+    remaining -= amount;
   }
-
-  return withShortfall.flatMap((child) => {
-    const amount = allocations.get(child.id) ?? 0;
-    return amount > 0 ? [{ childId: child.id, amount }] : [];
-  });
+  return allocations;
 }
 
 export function shouldTriggerPipeRule(
@@ -127,16 +159,21 @@ export function shouldTriggerPipeRule(
   return rule === "spend_overflow" && spentDelta > 0 && resultingSpent >= capacity;
 }
 
-export function calculatePipeAllocations<TPipeId extends string>(
+export function calculatePipeAllocations<Id extends string>(
   parentFed: number,
-  children: {
-    id: TPipeId;
-    priority: number;
-    capacity?: number;
-    fed?: number;
-  }[],
+  children: (FundingTarget<Id> & { priority: number })[],
+) {
+  return allocateByPriority(
+    BigInt(assertSafeAmount(parentFed)),
+    children.map(child => ({ id: child.id, priority: child.priority, shortfall: targetShortfall(child) })),
+  );
+}
+
+function allocateByPriority<TPipeId extends string>(
+  parentFed: bigint,
+  children: { id: TPipeId; priority: number; shortfall: bigint }[],
 ): { childId: TPipeId; amount: number }[] {
-  if (parentFed === 0 || children.length === 0) return [];
+  if (parentFed === 0n || children.length === 0) return [];
 
   const groups = new Map<number, typeof children>();
   for (const child of children) {
@@ -146,18 +183,18 @@ export function calculatePipeAllocations<TPipeId extends string>(
   }
 
   const sortedPriorities = [...groups.keys()].sort((a, b) =>
-    parentFed > 0 ? a - b : b - a,
+    parentFed > 0n ? a - b : b - a,
   );
   const allocations: { childId: TPipeId; amount: number }[] = [];
   let remaining = parentFed;
 
   for (const priority of sortedPriorities) {
-    if (remaining === 0) break;
+    if (remaining === 0n) break;
     const group = groups.get(priority)!;
-    const groupAllocations = splitEvenly(group, remaining);
+    const groupAllocations = splitShortfalls(group, remaining);
     for (const alloc of groupAllocations) {
       allocations.push(alloc);
-      remaining -= alloc.amount;
+      remaining -= BigInt(alloc.amount);
     }
   }
 
@@ -178,78 +215,73 @@ export function buildChildrenMap<
   return map;
 }
 
-export function computePipeDerivedValues(
-  pipe: {
-    capacity?: number;
-    spent?: number;
-    fed?: number;
-    pendingFedAdjustment?: number;
-  },
-  children: {
-    capacity?: number;
-    spent?: number;
-    fed?: number;
-    pendingFedAdjustment?: number;
-  }[],
-): {
-  capacity?: number;
+/** Resolve the full structural tree across funding modes, rejecting missing or cyclic ancestry. */
+export function findAccountingTree<Pipe extends { _id: string; parentId?: string }>(
+  pipes: readonly Pipe[], memberId: Pipe["_id"],
+): Pipe[] | undefined {
+  const byId = new Map(pipes.map(pipe => [pipe._id, pipe]));
+  let root = byId.get(memberId);
+  while (root?.parentId) {
+    byId.delete(root._id);
+    root = byId.get(root.parentId);
+  }
+  if (!root) return undefined;
+  const children = buildChildrenMap(pipes);
+  const tree = [root];
+  for (const pipe of tree) tree.push(...(children.get(pipe._id) ?? []));
+  return tree;
+}
+
+type PipeTotals = {
+  capacity: number;
   spent: number;
   fed: number;
   pendingFedAdjustment?: number;
-} {
-  if (children.length === 0) {
-    const pendingFedAdjustment = pipe.pendingFedAdjustment ?? 0;
-    return {
-      capacity: pipe.capacity,
-      spent: pipe.spent ?? 0,
-      fed: pipe.fed ?? 0,
-      ...(pendingFedAdjustment === 0 ? {} : { pendingFedAdjustment }),
-    };
+};
+
+/** Catalog children already include their descendants. Subtract each direct child once. */
+export function ownPipeSpending(totalSpent: number, children: readonly { spent: number }[]) {
+  return totalSpent - children.reduce((sum, child) => sum + child.spent, 0);
+}
+
+export function computePipeDerivedValues(
+  pipe: Partial<PipeTotals>,
+  children: readonly Partial<PipeTotals>[],
+): PipeTotals {
+  let capacity = pipe.capacity ?? 0;
+  let spent = pipe.spent ?? 0;
+  let fed = pipe.fed ?? 0;
+  let pendingFedAdjustment = pipe.pendingFedAdjustment ?? 0;
+
+  for (const child of children) {
+    capacity += child.capacity ?? 0;
+    spent += child.spent ?? 0;
+    fed += child.fed ?? 0;
+    pendingFedAdjustment += child.pendingFedAdjustment ?? 0;
   }
 
-  const pendingFedAdjustment =
-    children.reduce((s, c) => s + (c.pendingFedAdjustment ?? 0), 0) +
-    (pipe.pendingFedAdjustment ?? 0);
-
   return {
-    capacity: children.reduce((s, c) => s + (c.capacity ?? Infinity), 0),
-    spent: children.reduce((s, c) => s + (c.spent ?? 0), 0),
-    fed: children.reduce((s, c) => s + (c.fed ?? 0), 0) + (pipe.fed ?? 0),
+    capacity,
+    spent,
+    fed,
     ...(pendingFedAdjustment === 0 ? {} : { pendingFedAdjustment }),
   };
 }
 
-export function computePipeTree<TPipeId extends string>(
-  pipes: {
-    _id: TPipeId;
-    parentId?: TPipeId;
-    capacity?: number;
-    spent?: number;
-    fed?: number;
-    pendingFedAdjustment?: number;
-  }[],
-): Map<
-  TPipeId,
-  {
-    capacity?: number;
-    spent: number;
-    fed: number;
-    pendingFedAdjustment?: number;
-  }
-> {
-  const childrenByParent = buildChildrenMap(pipes);
-  const computed = new Map<
-    TPipeId,
-    {
-      capacity?: number;
-      spent: number;
-      fed: number;
-      pendingFedAdjustment?: number;
-    }
-  >();
+type PipeNode<TPipeId extends string> = Partial<PipeTotals> & {
+  _id: TPipeId;
+  parentId?: TPipeId;
+};
 
-  function computePipe(pipe: (typeof pipes)[number]) {
-    if (computed.has(pipe._id)) return computed.get(pipe._id)!;
+export function computePipeTree<TPipeId extends string>(
+  pipes: readonly PipeNode<TPipeId>[],
+): Map<TPipeId, PipeTotals> {
+  const childrenByParent = buildChildrenMap(pipes);
+  const computed = new Map<TPipeId, PipeTotals>();
+
+  function computePipe(pipe: PipeNode<TPipeId>): PipeTotals {
+    const existing = computed.get(pipe._id);
+    if (existing) return existing;
     const children = (childrenByParent.get(pipe._id) ?? []).map(computePipe);
     const result = computePipeDerivedValues(pipe, children);
     computed.set(pipe._id, result);
@@ -263,124 +295,107 @@ export function computePipeTree<TPipeId extends string>(
   return computed;
 }
 
-type ReconciliationState<TPipeId extends string> = {
-  childrenByParent: Map<
-    TPipeId,
-    { _id: TPipeId; priority: number; capacity?: number }[]
-  >;
-  computed: Map<TPipeId, { capacity?: number }>;
-  fedById: Map<TPipeId, number>;
-  subtreeFedById: Map<TPipeId, number>;
+export type FundingMovement<Id extends string> = { from: Id; to: Id; amountCents: number };
+
+// A loan can temporarily push a parent's balance outside the safe integer
+// range. Keep both passes exact until each movement and final balance is known.
+type ReconciliationState<Id extends string> = {
+  movements: FundingMovement<Id>[];
+  childrenByParent: Map<Id, FundingPipe<Id>[]>;
+  fedById: Map<Id, bigint>;
+  shortfallById: Map<Id, bigint>;
 };
 
-function collectExcess<TPipeId extends string>(
-  nodeId: TPipeId,
-  state: ReconciliationState<TPipeId>,
-  isRoot: boolean,
-): { retainedFed: number; excess: number } {
-  const children = state.childrenByParent.get(nodeId) ?? [];
-  let nodeFed = state.fedById.get(nodeId) ?? 0;
-  let descendantsFed = 0;
-
-  for (const child of children) {
-    const childResult = collectExcess(child._id, state, false);
-    nodeFed += childResult.excess;
-    descendantsFed += childResult.retainedFed;
+function collectExcess<Id extends string>(
+  pipe: FundingPipe<Id>,
+  state: ReconciliationState<Id>,
+): bigint {
+  let fed = state.fedById.get(pipe._id)!;
+  let demand = BigInt(assertSafeAmount(pipe.capacity ?? 0));
+  for (const child of state.childrenByParent.get(pipe._id) ?? []) {
+    const excess = collectExcess(child, state);
+    if (excess > 0n) {
+      state.movements.push({ from: child._id, to: pipe._id, amountCents: safeCents(excess) });
+    }
+    fed += excess;
+    // After collection each child needs only its remaining subtree shortfall.
+    demand += state.shortfallById.get(child._id)!;
   }
-
-  const totalFed = nodeFed + descendantsFed;
-  const capacity = state.computed.get(nodeId)?.capacity;
-  const excess =
-    !isRoot && capacity !== undefined ? Math.max(0, totalFed - capacity) : 0;
-
-  state.fedById.set(nodeId, nodeFed - excess);
-  state.subtreeFedById.set(nodeId, totalFed - excess);
-
-  return { retainedFed: totalFed - excess, excess };
+  const excess = pipe.parentId && fed > demand ? fed - demand : 0n;
+  state.fedById.set(pipe._id, fed - excess);
+  state.shortfallById.set(pipe._id, demand > fed ? demand - fed : 0n);
+  return excess;
 }
 
-function distributeFed<TPipeId extends string>(
-  nodeId: TPipeId,
-  state: ReconciliationState<TPipeId>,
-  isRoot: boolean,
+function distributeFed<Id extends string>(
+  pipe: FundingPipe<Id>,
+  state: ReconciliationState<Id>,
 ): void {
-  const rawChildren = state.childrenByParent.get(nodeId);
-  if (!rawChildren || rawChildren.length === 0) return;
+  const children = state.childrenByParent.get(pipe._id);
+  if (!children) return;
 
-  const children = rawChildren.map((child) => ({
-    id: child._id,
-    priority: child.priority,
-    capacity: state.computed.get(child._id)?.capacity ?? child.capacity,
-    currentFed: state.subtreeFedById.get(child._id) ?? 0,
-  }));
-  const childById = new Map(children.map((child) => [child.id, child]));
-  const available = state.fedById.get(nodeId) ?? 0;
-
-  if (available > 0 || (available < 0 && isRoot)) {
-    const allocations = calculatePipeAllocations(
+  let available = state.fedById.get(pipe._id)!;
+  if (available > 0n || (available < 0n && !pipe.parentId)) {
+    const allocations = allocateByPriority(
       available,
-      children.map((child) => ({
-        id: child.id,
+      children.map(child => ({
+        id: child._id,
         priority: child.priority,
-        capacity: child.capacity,
-        fed: child.currentFed,
+        shortfall: state.shortfallById.get(child._id)!,
       })),
     );
-
-    let totalAllocated = 0;
-    for (const allocation of allocations) {
-      const child = childById.get(allocation.childId)!;
-      state.fedById.set(
-        allocation.childId,
-        (state.fedById.get(allocation.childId) ?? 0) + allocation.amount,
-      );
-      state.subtreeFedById.set(
-        allocation.childId,
-        child.currentFed + allocation.amount,
-      );
-      totalAllocated += allocation.amount;
+    for (const { childId, amount } of allocations) {
+      if (amount === 0) continue;
+      state.movements.push(amount > 0
+        ? { from: pipe._id, to: childId, amountCents: amount }
+        : { from: childId, to: pipe._id, amountCents: -amount });
+      const delta = BigInt(amount);
+      state.fedById.set(childId, state.fedById.get(childId)! + delta);
+      available -= delta;
     }
-    state.fedById.set(nodeId, available - totalAllocated);
+    state.fedById.set(pipe._id, available);
   }
 
-  for (const child of children) {
-    distributeFed(child.id, state, false);
-  }
+  for (const child of children) distributeFed(child, state);
 }
 
-export function recalculatePipes<TPipeId extends string>(
-  pipes: {
-    _id: TPipeId;
-    parentId?: TPipeId;
-    priority: number;
-    capacity?: number;
-    fed?: number;
-  }[],
-): { _id: TPipeId; fed: number }[] {
-  if (pipes.length === 0) return [];
+type FundingPipe<Id extends string> = {
+  _id: Id;
+  parentId?: Id;
+  fundingMode?: FundingMode;
+  priority: number;
+  capacity?: number;
+  fed?: number;
+};
 
-  const computed = computePipeTree(pipes);
-  const childrenByParent = buildChildrenMap(pipes);
+export function fundingBranches<Id extends string, Pipe extends FundingPipe<Id>>(
+  pipes: readonly Pipe[], distributeFrom?: Id,
+) {
+  // Each manual pipe starts a separate funding tree. Its automatic children
+  // still reconcile locally, while the original hierarchy retains all balances.
+  return pipes.map(pipe =>
+    pipe.parentId !== distributeFrom && pipeFundingMode(pipe) === "manual" ? { ...pipe, parentId: undefined } : pipe,
+  );
+}
 
-  const fedById = new Map<TPipeId, number>();
-  const rootIds: TPipeId[] = [];
+export function recalculatePipes<Id extends string>(pipes: readonly FundingPipe<Id>[]) {
+  return reconcileFunding(pipes).updates;
+}
 
-  for (const pipe of pipes) {
-    fedById.set(pipe._id, pipe.fed ?? 0);
-    if (!pipe.parentId) {
-      rootIds.push(pipe._id);
-    }
-  }
-
+/** Preserve every nonzero edge crossing, even when later steps cancel a pipe's net change. */
+export function reconcileFunding<TPipeId extends string>(pipes: readonly FundingPipe<TPipeId>[]) {
+  const fundingForest = fundingBranches(pipes);
+  const roots = fundingForest.filter(pipe => !pipe.parentId);
   const state: ReconciliationState<TPipeId> = {
-    childrenByParent,
-    computed,
-    fedById,
-    subtreeFedById: new Map(),
+    childrenByParent: buildChildrenMap(fundingForest),
+    fedById: new Map(fundingForest.map(pipe => [pipe._id, BigInt(assertSafeAmount(pipe.fed ?? 0))])),
+    shortfallById: new Map(),
+    movements: [],
   };
 
-  for (const rootId of rootIds) collectExcess(rootId, state, true);
-  for (const rootId of rootIds) distributeFed(rootId, state, true);
+  for (const root of roots) collectExcess(root, state);
+  for (const root of roots) distributeFed(root, state);
 
-  return pipes.map((p) => ({ _id: p._id, fed: fedById.get(p._id) ?? 0 }));
+  const updates = pipes.map(({ _id }) => ({ _id, fed: safeCents(state.fedById.get(_id)!) }));
+  return { updates, movements: state.movements };
 }
