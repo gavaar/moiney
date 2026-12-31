@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "@convex/_generated/dataModel";
 import type { PipeModel } from "@features/pipes/data/pipes";
-import type { HistoryEntry } from "./event-groups";
+import type { HistoryEntry } from "./event-types";
 import { getFrequentlyUsedEventSourcePipeIds, orderFeedsByEventTreeUsage } from "./event-usage";
 
 const id = (value: string) => value as Id<"pipes">;
@@ -42,6 +42,30 @@ describe("event usage ranking", () => {
     const mirrorOnly = entries.filter(event => event.id !== event.operationId || event.operationId === eventId("b-only") || event.pipeId === id("c"));
     expect(getFrequentlyUsedEventSourcePipeIds(mirrorOnly)).toEqual([id("c"), id("a"), id("b")]);
     expect(getFrequentlyUsedEventSourcePipeIds(canonicalOnly)).toEqual([id("c"), id("a"), id("b")]);
+  });
+
+  it("uses the latest snapshot and canonical creation time to break usage ties", () => {
+    const [external, payment] = history();
+    const entries = [
+      { ...payment, createdAt: 13 },
+      expense("z", "old-source", 10),
+      external,
+      { ...expense("a", "c", 10), createdAt: 11 },
+      { ...expense("z", "d", 10), createdAt: 11 },
+    ];
+    expect(getFrequentlyUsedEventSourcePipeIds(entries)).toEqual([id("d"), id("c"), id("a")]);
+    const feeds = [pipe("a"), pipe("b"), pipe("c"), pipe("d")];
+    expect(orderFeedsByEventTreeUsage(feeds, feeds, entries).map(feed => feed.id))
+      .toEqual([id("d"), id("c"), id("a"), id("b")]);
+  });
+
+  it("ranks individual operations by recency when their titles interleave", () => {
+    const entries = [
+      expense("oldest", "a", 1),
+      { ...expense("middle", "b", 2), title: "other" },
+      expense("newest", "c", 3),
+    ];
+    expect(getFrequentlyUsedEventSourcePipeIds(entries)).toEqual([id("c"), id("b"), id("a")]);
   });
 
   it("counts each operation once per involved root, not once per stored perspective", () => {
