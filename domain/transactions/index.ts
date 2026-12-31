@@ -23,5 +23,5 @@ export { preparePaidFromEligibility } from "./paidFromEligibility";
 export type { PipeTopologyNode } from "./paidFromEligibility";
 export { transactionStructureFromRoles } from "./structure";
 export type { TransactionStructure } from "./structure";
-export { planTransactionDeletion, planTransactionEdit } from "./edit";
-export type { TransactionEditDelta, TransactionEditPlan } from "./edit";
+export { planExpenseCreation, planTransactionDeletion, planTransactionEdit } from "./edit";
+export type { TransactionAccountingDelta, TransactionAccountingPlan } from "./edit";

@@ -1,5 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { planTransactionDeletion, planTransactionEdit } from "./edit";
+import { planExpenseCreation, planTransactionDeletion, planTransactionEdit } from "./edit";
+
+describe("planExpenseCreation", () => {
+  it.each([-1, 1])("changes only logical spending for an ordinary expense of %i cents", value => {
+    expect(planExpenseCreation({ type: "expense", from: "food" }, value)).toEqual({
+      affectedPipeIds: ["food"],
+      deltas: [
+        {
+          pipeId: "food",
+          fedDelta: 0,
+          spentDelta: -value,
+          pendingFedAdjustmentDelta: 0,
+          contributedFedDelta: 0,
+        },
+      ],
+    });
+  });
+
+  it.each([-1, 1])("offsets payer liquidity with the source's pending adjustment for %i cents", value => {
+    expect(planExpenseCreation({ type: "payByTransfer", from: "food", paidFrom: "bank" }, value)).toEqual({
+      affectedPipeIds: ["food", "bank"],
+      deltas: [
+        { pipeId: "food", fedDelta: 0, spentDelta: -value, pendingFedAdjustmentDelta: -value, contributedFedDelta: 0 },
+        { pipeId: "bank", fedDelta: value, spentDelta: 0, pendingFedAdjustmentDelta: 0, contributedFedDelta: 0 },
+      ],
+    });
+  });
+});
 
 describe("planTransactionEdit", () => {
   it("moves a live expense between pipes with one reversal and one application", () => {

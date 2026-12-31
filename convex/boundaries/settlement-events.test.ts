@@ -70,6 +70,31 @@ describe("Convex boundaries: settlement history", () => {
     expect(history.find(event => event.type === "settlement")).toMatchObject({ occurredAt: executedAt });
   });
 
+  it("settles the updated pending adjustment before recording both sides of an external expense", async () => {
+    const { t, auth, pipeId, userId, now } = await setup();
+    const payer = await t.run(async ctx => {
+      await ctx.db.patch("pipes", pipeId, { rule: "spend_overflow" });
+      return ctx.db.insert("pipes", {
+        userId, name: "Bank", icon: "wallet", priority: 0, capacity: 0, fed: 2000, spent: 0,
+      });
+    });
+    await auth.mutation(api.financialOperations.create, {
+      from: pipeId, paidFrom: payer, title: "Coffee", value: -1000, date: now - 86400000,
+    });
+
+    expect(await t.run(ctx => ctx.db.get("pipes", payer))).toMatchObject({ fed: 1000, spent: 0 });
+    expect(await t.run(ctx => ctx.db.query("events").collect())).toMatchObject([
+      {
+        type: "settlement",
+        pipeId,
+        before: { spent: 4000, pendingFedAdjustment: 1500 },
+        after: { fed: 1500, spent: 0, pendingFedAdjustment: 0 },
+      },
+      { type: "third_party_transaction", pipeId, targetPipeId: payer, value: -1000 },
+      { type: "transaction", pipeId: payer, targetPipeId: pipeId, value: 1000 },
+    ]);
+  });
+
   it("includes settlement rows in ordinary history queries without a client opt-in", async () => {
     const { auth, pipeId } = await setup();
     await auth.mutation(api.pipes.executePipeRuleNow, { pipeId });
@@ -153,7 +178,9 @@ describe("Convex boundaries: settlement history", () => {
     const parentId = await t.run(async ctx => {
       const parentId = await ctx.db.insert("pipes", { userId, name: "Main", icon: "wallet", priority: 0, capacity: 0, fed: 0, spent: 0 });
       await ctx.db.patch("pipes", pipeId, {
-        parentId, capacity: 1000, capUpdateValue: undefined,
+        parentId,
+        capacity: 1000,
+        capUpdateValue: undefined,
         ...(cause === "cron" ? { cronNextDate: Date.UTC(2026, 9, 1, 5) } : {}),
         ...(cause === "spend_overflow" ? { rule: "spend_overflow" } : {}),
       });
@@ -167,7 +194,8 @@ describe("Convex boundaries: settlement history", () => {
     expect(await t.run(ctx => ctx.db.get("pipes", pipeId))).toMatchObject({ fed: finalFed });
     const history = await auth.query(api.events.latest, { pipeId });
     expect(history.find(entry => entry.type === "settlement")).toMatchObject({
-      cause, after: { fed: retained, spent: 0 },
+      cause,
+      after: { fed: retained, spent: 0 },
       parentTransfer: { pipeId: parentId, name: "Main", icon: "wallet", amountCents },
     });
     expect((await auth.query(api.events.list, { pipeId })).events).toEqual(history);
@@ -225,9 +253,11 @@ describe("Convex boundaries: settlement history", () => {
       spent: 0, pendingFedAdjustment: 0, cronNextDate: Date.UTC(2026, 9, 1, 5),
     }));
     await t.mutation(internal.pipes.runDueCronRules, { now });
-    expect(await auth.query(api.events.latest, { pipeId })).toMatchObject([{
-      type: "settlement", cause: "cron", before: { capacity: 4000 }, after: { capacity: 8000 },
-    }]);
+    expect(await auth.query(api.events.latest, { pipeId })).toMatchObject([
+      {
+        type: "settlement", cause: "cron", before: { capacity: 4000 }, after: { capacity: 8000 },
+      },
+    ]);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
   });
 
@@ -277,12 +307,14 @@ describe("Convex boundaries: settlement history", () => {
     const result = await auth.query(api.monthlySpendingStats.eventMonthPage, {
       periodStart: Date.UTC(2026, 9, 1), paginationOpts: { numItems: 100, cursor: null },
     });
-    expect(result.page).toEqual([{
-      summary: expect.objectContaining({ totalIncomeCents: 0, grossSpendingCents: 0, refundCents: 0, spendingTransactionCount: 0, refundTransactionCount: 0 }),
-      pipeSpending: [],
-      titleSpending: [],
-      funding: [],
-    }]);
+    expect(result.page).toEqual([
+      {
+        summary: expect.objectContaining({ totalIncomeCents: 0, grossSpendingCents: 0, refundCents: 0, spendingTransactionCount: 0, refundTransactionCount: 0 }),
+        pipeSpending: [],
+        titleSpending: [],
+        funding: [],
+      },
+    ]);
   });
 
   it.each([false, true])("preserves or removes settlement history with pipe deletion (discard: %s)", async deleteTransactions => {

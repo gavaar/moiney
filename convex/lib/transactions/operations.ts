@@ -4,11 +4,12 @@ import type { MutationCtx } from "../../_generated/server";
 import {
   canonicalizeTransactionTitle,
   deriveTransactionKind,
+  planExpenseCreation,
   planTransactionDeletion,
   planTransactionEdit,
   transactionAccountingEffects,
   transactionStructureFromRoles,
-  type TransactionEditPlan,
+  type TransactionAccountingPlan,
   type TransactionStructure,
 } from "../../../domain/transactions";
 import {
@@ -65,10 +66,11 @@ function createCachedPipeReader(ctx: MutationCtx) {
 
 async function applyTransactionAccountingPlan(
   ctx: MutationCtx,
-  plan: TransactionEditPlan<Id<"pipes">>,
+  plan: TransactionAccountingPlan<Id<"pipes">>,
   getPipe: ReturnType<typeof createCachedPipeReader>,
   now: number,
 ) {
+  const spendingChanges: { updated: Doc<"pipes">; spentDelta: number }[] = [];
   for (const delta of plan.deltas) {
     const pipe = await getPipe(delta.pipeId);
     if (!pipe) throw new Error("Pipe not found");
@@ -89,22 +91,20 @@ async function applyTransactionAccountingPlan(
         (pipe.contributedFed ?? 0) + delta.contributedFedDelta;
     }
     await ctx.db.patch("pipes", delta.pipeId, patch);
+    if (delta.spentDelta !== 0) {
+      spendingChanges.push({ updated: { ...pipe, ...patch }, spentDelta: delta.spentDelta });
+    }
   }
-  // Rules may now mutate a contingency donor that also participates in this plan.
-  // Commit every net transaction delta first, then read current balances for rules.
-  for (const delta of plan.deltas) {
-    if (delta.spentDelta === 0) continue;
-    const pipe = await ctx.db.get("pipes", delta.pipeId);
+
+  // Apply every net delta before checking rules. Once a rule runs, it may
+  // have changed a later pipe's spending through contingency coverage.
+  let ruleExecuted = false;
+  for (const { updated, spentDelta } of spendingChanges) {
+    const pipe = ruleExecuted ? await ctx.db.get("pipes", updated._id) : updated;
     if (!pipe) throw new Error("Pipe not found");
-    if (
-      shouldTriggerPipeRule(
-        pipe.rule,
-        delta.spentDelta,
-        pipe.spent,
-        pipe.capacity,
-      )
-    ) {
-      await executePipeRule(ctx, delta.pipeId, { pipe, now });
+    if (shouldTriggerPipeRule(pipe.rule, spentDelta, pipe.spent, pipe.capacity)) {
+      await executePipeRule(ctx, pipe._id, { pipe, now });
+      ruleExecuted = true;
     }
   }
   await reconcileAffectedPipeRoots(ctx, plan.affectedPipeIds, { getPipe, now });
@@ -245,6 +245,7 @@ export async function createTransactionOperation(
     throw new ConvexError({ code: "TRANSACTION_PIPE_NOT_FOUND" });
   }
 
+  let structure: TransactionStructure<Id<"pipes">>;
   if (command.paidFrom) {
     const paidFromPipe = await getPipe(command.paidFrom);
     if (!paidFromPipe) throw new Error("Paid from pipe not found");
@@ -282,52 +283,8 @@ export async function createTransactionOperation(
       }
     }
 
-    const { from, paidFrom } = transactionAccountingEffects(
-      { from: pipeId, paidFrom: command.paidFrom },
-      value,
-    );
-    const newSpent = pipe.spent + from.spentDelta;
-    await ctx.db.patch("pipes", pipeId, {
-      spent: newSpent,
-      pendingFedAdjustment:
-        (pipe.pendingFedAdjustment ?? 0) + from.fedDelta,
-    });
-    await ctx.db.patch("pipes", command.paidFrom, {
-      fed: paidFromPipe.fed + paidFrom.fedDelta,
-    });
-    if (
-      shouldTriggerPipeRule(
-        pipe.rule,
-        from.spentDelta,
-        newSpent,
-        pipe.capacity,
-      )
-    ) {
-      await executePipeRule(ctx, pipeId, { now });
-    }
-    await reconcileAffectedPipeRoots(
-      ctx,
-      [pipeId, command.paidFrom],
-      { getPipe, now },
-    );
-
-    const operationId = await insertFinancialOperation(ctx, {
-      userId,
-      occurredAt: command.date,
-      title,
-      value,
-      structure: { type: "payByTransfer", from: pipeId, paidFrom: command.paidFrom },
-    });
-    await updateOrCreateTitleUsage(ctx, {
-      pipeId,
-      userId,
-      title,
-      now,
-    });
-    return operationId;
-  }
-
-  if (command.to) {
+    structure = { type: "payByTransfer", from: pipeId, paidFrom: command.paidFrom };
+  } else if (command.to) {
     if (pipeId === command.to) throw new Error("Cannot transfer to self");
 
     const destPipe = await getPipe(command.to);
@@ -371,6 +328,7 @@ export async function createTransactionOperation(
         : {}),
     });
     await reconcileAffectedPipeRoots(ctx, [pipeId, command.to], { getPipe, now });
+    structure = { type: "transfer", from: pipeId, to: command.to };
   } else {
     const sourceChildren = await ctx.db
       .query("pipes")
@@ -380,20 +338,11 @@ export async function createTransactionOperation(
       throw new ConvexError({ code: "SOURCE_HAS_CHILDREN" });
     }
 
-    const { from } = transactionAccountingEffects({ from: pipeId }, value);
-    const newSpent = pipe.spent + from.spentDelta;
-    await ctx.db.patch("pipes", pipeId, { spent: newSpent });
-    if (
-      shouldTriggerPipeRule(
-        pipe.rule,
-        from.spentDelta,
-        newSpent,
-        pipe.capacity,
-      )
-    ) {
-      await executePipeRule(ctx, pipeId, { now });
-    }
-    await reconcileAffectedPipeRoots(ctx, [pipeId], { getPipe, now });
+    structure = { type: "expense", from: pipeId };
+  }
+
+  if (structure.type !== "transfer") {
+    await applyTransactionAccountingPlan(ctx, planExpenseCreation(structure, value), getPipe, now);
   }
 
   const operationId = await insertFinancialOperation(ctx, {
@@ -401,9 +350,7 @@ export async function createTransactionOperation(
     occurredAt: command.date,
     title,
     value,
-    structure: command.to
-      ? { type: "transfer", from: pipeId, to: command.to }
-      : { type: "expense", from: pipeId },
+    structure,
   });
   await updateOrCreateTitleUsage(ctx, {
     pipeId,

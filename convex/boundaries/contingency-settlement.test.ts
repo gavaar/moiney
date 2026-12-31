@@ -256,9 +256,13 @@ it("never covers an instant-settlement source, including explicit execution of a
   expect(await auth.query(api.events.latest, { pipeId: donor })).toMatchObject([{ type: "automatic_allocation", amountCents: -2500 }]);
 });
 
-it("applies all net structural-edit deltas before coverage so a donor refund cannot overwrite it", async () => {
+it.each([
+  { instant: false, spent: 3000, fed: 6000 },
+  { instant: true, spent: 0, fed: 3000 },
+])("applies a donor refund before coverage and settles the updated donor balance (instant: $instant)", async ({ instant, spent, fed }) => {
   const { t, auth, source, donor } = await setup();
   await t.run(ctx => ctx.db.patch("pipes", source, { rule: "spend_overflow", spent: 5500 }));
+  if (instant) await t.run(ctx => ctx.db.patch("pipes", donor, { rule: "instant_settlement" }));
   await auth.mutation(api.financialOperations.create, { from: source, title: "Refund", value: 2000, date: Date.now() });
   const operationId = (await auth.query(api.events.latest, { pipeId: source })).find(event => event.type === "transaction")!.operationId;
   const total = async () => {
@@ -269,7 +273,7 @@ it("applies all net structural-edit deltas before coverage so a donor refund can
   const before = await total();
   await auth.mutation(api.financialOperations.edit, { operationId, title: "Refund", value: 2000, date: Date.now(), primaryPipeId: donor, target: { type: "expense" } });
   expect(await total()).toBe(before);
-  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent: 3000, fed: 6000 });
+  expect(await t.run(ctx => ctx.db.get("pipes", donor))).toMatchObject({ spent, fed });
   expect((await auth.query(api.events.latest, { pipeId: source })).find(event => event.type === "settlement"))
     .toMatchObject({ coverage: { amountCents: 1000, before: { spent: 2000 }, after: { spent: 3000 } } });
 });
