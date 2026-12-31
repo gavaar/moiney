@@ -25,7 +25,6 @@ import {
   runDueCronRulesOperation,
   settleDueRecurringRules,
   updatePipeOperation,
-  updatePipeRuleOperation,
 } from "./lib/pipes";
 import {
   deletionStartResult,
@@ -172,9 +171,9 @@ export const updatePipeRule = mutation({
     ...ruleConfigurationFields,
   },
   returns: v.null(),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { pipeId, ...ruleConfig }) => {
     const userId = await requireAuth(ctx);
-    return await updatePipeRuleOperation(ctx, userId, args, Date.now());
+    return await updatePipeOperation(ctx, userId, { pipeId, ruleConfig });
   },
 });
 

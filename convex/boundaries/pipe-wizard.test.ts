@@ -26,7 +26,11 @@ describe("pipe wizard saves", () => {
     vi.setSystemTime(created);
     const { auth, root } = await setup();
     const pipeId = await auth.mutation(api.pipes.addPipe, {
-      parentId: root, name: "Trip", icon: "pipe", priority: 2, capacity: 30000,
+      parentId: root,
+      name: "Trip",
+      icon: "pipe",
+      priority: 2,
+      capacity: 30000,
       ruleConfig: { rule: "self_destruct", starting: Date.UTC(2026, 1, 19) },
     });
     const read = async () => (await auth.query(api.pipes.getPipes, {})).find(pipe => pipe._id === pipeId);
@@ -144,6 +148,24 @@ describe("pipe wizard saves", () => {
         .rejects.toMatchObject({ data: { code: "ROOT_REQUIRES_INSTANT_SETTLEMENT" } });
       expect(await t.run(ctx => ctx.db.get("pipes", root))).toEqual(before);
     }
+  });
+
+  it.each(["updatePipe", "updatePipeRule"] as const)("leaves an unchanged overdue rule and funding untouched through %s", async endpoint => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 8, 3, 12));
+    const { t, auth, source } = await setup();
+    const starting = Date.UTC(2026, 8, 1, 5);
+    const ruleConfig = { rule: "cron", interval: 1, unit: "days", starting, capUpdateValue: 100 } as const;
+    await t.run(ctx => ctx.db.patch("pipes", source, {
+      rule: "cron", cronInterval: { interval: 1, unit: "days" }, cronNextDate: starting, capUpdateValue: 100,
+    }));
+    const snapshot = () => t.run(ctx => ctx.db.query("pipes").collect());
+    const before = await snapshot();
+
+    if (endpoint === "updatePipe") await auth.mutation(api.pipes.updatePipe, { pipeId: source, ruleConfig });
+    else await auth.mutation(api.pipes.updatePipeRule, { pipeId: source, ...ruleConfig });
+
+    expect(await snapshot()).toEqual(before);
   });
 
   it("atomically changes details, capacity, rule and contingency against the intended rule", async () => {

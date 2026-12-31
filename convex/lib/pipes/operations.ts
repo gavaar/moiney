@@ -186,10 +186,6 @@ export async function addPipeOperation(
   return childId;
 }
 
-export type UpdatePipeRuleCommand = RuleConfiguration & {
-  pipeId: Id<"pipes">;
-};
-
 async function assertEditTopology(
   ctx: MutationCtx,
   pipe: Doc<"pipes">,
@@ -204,29 +200,6 @@ async function assertEditTopology(
   if (ruleConfig && !pipe.parentId && (ruleConfig.rule !== "instant_settlement" || ruleConfig.capUpdateValue !== undefined)) {
     throw new ConvexError({ code: "ROOT_REQUIRES_INSTANT_SETTLEMENT" });
   }
-}
-
-export async function updatePipeRuleOperation(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  command: UpdatePipeRuleCommand,
-  now: number,
-): Promise<null> {
-  const pipe = await ctx.db.get("pipes", command.pipeId);
-  if (!pipe || pipe.userId !== userId) {
-    throw new ConvexError({ code: "PIPE_NOT_FOUND" });
-  }
-  assertPipeNotDeleting(pipe);
-
-  await assertEditTopology(ctx, pipe, { ruleConfig: command });
-  const patch = rulePatch(pipe, command, now);
-  if (!patch) return null;
-  await ctx.db.patch("pipes", command.pipeId, {
-    ...patch,
-    ...(patch.rule === "instant_settlement" ? { contingencyPipeId: undefined } : {}),
-  });
-  await reconcileAffectedPipeRoots(ctx, [command.pipeId], { now });
-  return null;
 }
 
 export type UpdatePipeCommand = {
