@@ -6,6 +6,33 @@ const root = { _id: "root", priority: 0, capacity: 0, fed: 100 };
 const parent = { ...root, _id: "parent", parentId: root._id, fed: 0 };
 const leaf = { ...parent, _id: "leaf", parentId: parent._id, capacity: 100 };
 
+it("conserves cents when a loan temporarily pushes the root above the safe integer range", () => {
+  const { updates, movements } = reconcileFunding([
+    { ...root, fed: Number.MAX_SAFE_INTEGER },
+    { ...parent, _id: "loan", capacity: -2 },
+    { ...parent, _id: "budget", capacity: 10 },
+  ]);
+  expect(updates).toEqual([
+    { _id: "root", fed: Number.MAX_SAFE_INTEGER - 8 },
+    { _id: "loan", fed: -2 },
+    { _id: "budget", fed: 10 },
+  ]);
+  expect(movements).toEqual([
+    { from: "loan", to: "root", amountCents: 2 },
+    { from: "root", to: "budget", amountCents: 10 },
+  ]);
+});
+
+it.each([
+  { fed: Number.MAX_SAFE_INTEGER, childFed: 0, capacity: -1 },
+  { fed: Number.MIN_SAFE_INTEGER, childFed: -1, capacity: 0 },
+])("rejects an unrepresentable final balance after reconciling $fed cents", ({ fed, childFed, capacity }) => {
+  expect(() => reconcileFunding([
+    { ...root, fed },
+    { ...parent, capacity, fed: childFed },
+  ])).toThrow("safe integer");
+});
+
 it("passes unused cents to the next priority after multiple children reach capacity together", () => {
   const children = [2, 2, 2, 3].map((capacity, i) => ({ ...parent, _id: String(i), capacity }));
   const last = { ...parent, _id: "last", priority: 1, capacity: 1 };
