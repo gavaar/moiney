@@ -106,7 +106,7 @@ describe("pipe behavior editing", () => {
     vi.setSystemTime(Date.UTC(2026, 3, 14, 12));
     open(timed({ capUpdateValue: 120000, cronInterval: { interval: 1, unit: "years" } }));
     click("Spread over"); click("Monthly");
-    expect(screen.getByText(/Saving adds 200.00 to capacity/)).toBeTruthy();
+    expect(screen.getByText(/Saving adds 300.00 to capacity/)).toBeTruthy();
   });
   it("allows choosing installments but omits their preview when capacity update is zero", () => {
     open(timed({ capUpdateValue: 0, cronInterval: { interval: 1, unit: "years" } }));
@@ -165,6 +165,13 @@ describe("pipe behavior editing", () => {
     open(timed()); expect(screen.queryByRole("button", { name: "Run now" })).toBeNull(); await submit();
     expect(h.update).not.toHaveBeenCalled(); expect(h.run).not.toHaveBeenCalled();
   });
+  it("defaults a new timed rule to today and previews the first update after 05:00 UTC", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 2, 15, 12));
+    open(); kind("Timed"); cap("100");
+    expect(screen.getByRole("button", { name: "Starting date" }).textContent).toContain("15 Mar 2026");
+    expect(screen.getByText(/Saving adds 100.00 to capacity/)).toBeTruthy();
+  });
   it("omits backdated credit when an overdue schedule is unchanged", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 3, 16, 12));
@@ -172,8 +179,8 @@ describe("pipe behavior editing", () => {
     expect(screen.queryByText(/Saving adds/)).toBeNull();
   });
   it.each([
-    { hour: 4, credit: "100.00" },
-    { hour: 5, credit: "200.00" },
+    { hour: 4, credit: "200.00" },
+    { hour: 5, credit: "300.00" },
   ])("counts only updates due at the 05:00 UTC cutoff (hour $hour)", ({ hour, credit }) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 2, 15, hour));
@@ -192,7 +199,7 @@ describe("pipe behavior editing", () => {
     expect(screen.getByRole("button", { name: "Submit" }).getAttribute("aria-disabled")).toBe("true");
     cap("10");
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByText(/Saving adds 20.00 to capacity/)).toBeTruthy();
+    expect(screen.getByText(/Saving adds 30.00 to capacity/)).toBeTruthy();
   });
   it("hides accrued-credit warnings when capacity update becomes zero", () => { open(timed()); cap("0"); expect(screen.queryByText(/Saving adds/)).toBeNull(); });
   it("hides accrued-credit warnings for future starts", () => {

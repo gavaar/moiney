@@ -203,7 +203,7 @@ describe("pipe wizard saves", () => {
     expect(await t.run(ctx => ctx.db.get("pipes", source))).toEqual(before);
   });
 
-  it("applies a backdated cron credit after the entered capacity", async () => {
+  it("adds each due credit to the entered capacity, including the selected starting day", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 8, 3, 12));
     const { t, auth, source } = await setup();
@@ -212,7 +212,7 @@ describe("pipe wizard saves", () => {
       capacity: 300,
       ruleConfig: { rule: "cron", capUpdateValue: 100, interval: 1, unit: "days", starting: Date.UTC(2026, 8, 1, 12) }
     });
-    expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ capacity: 500, cronNextDate: Date.UTC(2026, 8, 4, 5) });
+    expect(await t.run(ctx => ctx.db.get("pipes", source))).toMatchObject({ capacity: 600, cronNextDate: Date.UTC(2026, 8, 4, 5) });
   });
 
   it("creates a child with its contingency atomically", async () => {

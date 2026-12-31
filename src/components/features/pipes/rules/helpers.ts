@@ -1,7 +1,7 @@
 import { type CronUnit } from "@domain/scheduling";
 import { type RuleId } from "./config";
 import { divideMoney, parseMoney } from "@domain/money";
-import { selfDestructDeadline, type RuleConfiguration } from "@domain/pipes/rules";
+import { scheduledTimeOnDate, type RuleConfiguration } from "@domain/pipes/rules";
 
 type Pacing = "months" | "years";
 
@@ -26,7 +26,7 @@ export function buildRuleConfiguration({
   starting: number;
 }): RuleConfiguration {
   if (selectedRule === "none") return { rule: undefined };
-  if (selectedRule === "self_destruct") return { rule: selectedRule, starting: selfDestructDeadline(starting) };
+  if (selectedRule === "self_destruct") return { rule: selectedRule, starting: scheduledTimeOnDate(starting) };
   if (selectedRule === "cron") {
     return {
       rule: "cron",

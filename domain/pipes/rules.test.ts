@@ -42,6 +42,17 @@ describe("matching a saved pipe rule", () => {
 });
 
 describe("pipe rule configuration", () => {
+  it.each([0, 5, 12, 23])("counts the starting day at 05:00 UTC regardless of the supplied hour (%i)", hour => {
+    const first = Date.UTC(2026, 1, 15, 5);
+    const command = {
+      rule: "cron", interval: 1, unit: "months", starting: Date.UTC(2026, 1, 15, hour), capUpdateValue: 100,
+    } as const;
+    const save = (clock: number) => buildPipeRulePatch({ capacity: 500 }, command, clock);
+    expect(save(first - 1)).toMatchObject({ capacity: 500, cronNextDate: first });
+    expect(save(first)).toMatchObject({ capacity: 600, cronNextDate: Date.UTC(2026, 2, 15, 5) });
+    expect(save(Date.UTC(2026, 2, 15, 5))).toMatchObject({ capacity: 700, cronNextDate: Date.UTC(2026, 3, 15, 5) });
+  });
+
   it("normalizes deletion to 05:00 UTC and stores a fractional-day countdown", () => {
     const patch = buildPipeRulePatch({ capacity: 1000 }, { rule: "self_destruct", starting: Date.UTC(2026, 8, 21, 12) }, now);
     expect(patch).toMatchObject({ rule: "self_destruct", cronNextDate: deadline, cronInterval: { interval: 0.5, unit: "days" } });

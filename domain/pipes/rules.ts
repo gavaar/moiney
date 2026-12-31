@@ -31,7 +31,7 @@ export function monthlyParentRule(now: number) {
   } as const;
 }
 
-export function selfDestructDeadline(date: number): number {
+export function scheduledTimeOnDate(date: number): number {
   const day = new Date(date);
   return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), CRON_ANCHOR_HOUR);
 }
@@ -47,7 +47,7 @@ export function matchesPipeRule(pipe: RuleState, command: RuleConfiguration): bo
   if (pipe.rule !== (command.rule ?? undefined)) return false;
   if (command.rule == null) return true;
   if (command.rule === "self_destruct") {
-    return command.starting !== undefined && selfDestructDeadline(command.starting) === pipe.cronNextDate;
+    return command.starting !== undefined && scheduledTimeOnDate(command.starting) === pipe.cronNextDate;
   }
   if (pipe.capUpdateValue !== command.capUpdateValue) return false;
   if (command.rule !== "cron") return true;
@@ -64,7 +64,7 @@ export function buildPipeRulePatch(pipe: RuleState, command: RuleConfiguration, 
     cronInterval: undefined,
   };
   if (command.rule === "self_destruct") {
-    const deadline = selfDestructDeadline(command.starting ?? NaN);
+    const deadline = scheduledTimeOnDate(command.starting ?? NaN);
     if (!Number.isFinite(deadline) || deadline <= now) {
       throw new RuleConfigurationError("INVALID_SELF_DESTRUCT_DATE");
     }
@@ -78,14 +78,14 @@ export function buildPipeRulePatch(pipe: RuleState, command: RuleConfiguration, 
   if (command.interval === undefined || command.unit === undefined || command.starting === undefined) {
     throw new RuleConfigurationError("Cron rule requires interval, unit, and starting");
   }
-  if (!Number.isSafeInteger(command.interval) || command.interval <= 0 || !Number.isFinite(new Date(command.starting).getTime())) {
+  const first = scheduledTimeOnDate(command.starting);
+  if (!Number.isSafeInteger(command.interval) || command.interval <= 0 || !Number.isFinite(first)) {
     throw new RuleConfigurationError("INVALID_CRON_SCHEDULE");
   }
   if (matchesPipeRule(pipe, command)) return null;
   patch.cronInterval = { interval: command.interval, unit: command.unit };
-  patch.cronNextDate = computeCronNextDate(command.starting, command.interval, command.unit, now);
+  patch.cronNextDate = computeCronNextDate(first, command.interval, command.unit, now);
   if (patch.capUpdateValue !== undefined) {
-    const first = computeCronNextDate(command.starting, command.interval, command.unit, command.starting - 1);
     const count = countDueCronOccurrences(first, command.interval, command.unit, now);
     patch.capacity = assertAmountLimit(pipe.capacity + count * patch.capUpdateValue);
   }

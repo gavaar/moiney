@@ -6,10 +6,6 @@ import {
   updatePipe,
   updatePipeRule,
 } from "./pipes";
-import {
-  countDueCronOccurrences,
-  computeCronNextDate,
-} from "../domain/scheduling";
 
 vi.mock("./lib/auth", () => ({
   requireAuth: vi.fn().mockResolvedValue("user-1"),
@@ -282,27 +278,30 @@ describe("updatePipeRule", () => {
     ).rejects.toMatchObject({ data: { code: "PIPE_NOT_FOUND" } });
   });
 
-  it("credits missed intervals to capacity when started is in the past", async () => {
+  it("credits the starting month and each month through the current cutoff", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(Date.UTC(2026, 2, 15, 5));
     const ctx = mockCtx();
     mockInnerPipe(ctx, { ...A_PIPE, capacity: 100 });
-    const starting = Date.UTC(2026, 0, 15);
 
     await (updatePipeRule as any)._handler(ctx, {
       pipeId: "pipe-1",
       rule: "cron",
       interval: 1,
       unit: "months",
-      starting,
+      starting: Date.UTC(2026, 0, 15, 12),
       capUpdateValue: 50,
     });
 
-    const firstOccurrence = computeCronNextDate(starting, 1, "months", starting - 1);
-    const elapsed = countDueCronOccurrences(firstOccurrence, 1, "months", Date.now());
     expect(ctx.db.patch).toHaveBeenCalledWith(
       "pipes",
       "pipe-1",
       expect.objectContaining({
-        capacity: 100 + elapsed * 50,
+        capacity: 250,
+        cronNextDate: Date.UTC(2026, 3, 15, 5),
       }),
     );
   });

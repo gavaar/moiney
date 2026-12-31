@@ -123,10 +123,12 @@ behavior. Inner pipes with manual settlement persist no automatic rule. Creation
 the pipe, selected rule, eligible contingency, and creation event. Inner-pipe editing
 can change behavior but not ownership or root/source type; details, capacity, rule,
 and contingency changes are saved atomically. Unchanged fields and rules are omitted so unrelated edits cannot
-overwrite live accounting or restart schedules. For a new or changed backdated
-schedule, the form previews and save operation count the same occurrences due
-at 05:00 UTC. Their signed updates apply to the entered capacity before
-automatic funding. An unchanged overdue schedule stays pending.
+overwrite live accounting or restart schedules. New recurring rules default to
+today (UTC). For a new or changed schedule, the first update is due at 05:00 UTC
+on the selected starting date, regardless of the supplied time. Preview and save
+include every update due through the current instant and apply the signed total
+to the entered capacity before automatic funding. An unchanged overdue schedule
+stays pending.
 Adding the first child replaces the owner's leaf rule, including any scheduled
 deletion, with [monthly parent settlement](#d020-childless-root-settlement).
 Further children preserve the next occurrence, even if it is overdue.
