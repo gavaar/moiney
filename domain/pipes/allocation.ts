@@ -17,7 +17,11 @@ type AllocationPipe<Id extends string> = {
 
 export type FundingAllocation<Id extends string> = { from: Id; to: Id; amountCents: number };
 
-/** Use a complete owned snapshot with local balances. Reconcile only after both sides have moved. */
+/**
+ * Start with the complete owned tree and each pipe's own balances. Both endpoints
+ * move before reconciliation. Limit warnings use the requested balances, while
+ * the write plan and displayed balances share the reconciled snapshot.
+ */
 function resolveAllocation<Id extends string>(
   pipes: readonly AllocationPipe<Id>[],
   { from, to, amountCents }: FundingAllocation<Id>,
@@ -31,38 +35,79 @@ function resolveAllocation<Id extends string>(
   if (!tree.some(pipe => pipe._id === to)) return { error: "ALLOCATION_DIFFERENT_TREE" } as const;
   if (tree.some(pipe => pipe.deletionJobId)) return { error: "ALLOCATION_TREE_FROZEN" } as const;
 
-  const moved = tree.map(pipe => {
-    const fed = assertSafeAmount(pipe.fed);
-    if (pipe._id === from) return { ...pipe, fed: assertSafeAmount(fed - amountCents) };
-    if (pipe._id === to) return { ...pipe, fed: assertSafeAmount(fed + amountCents) };
+  const source = { ...tree.find(pipe => pipe._id === from)! };
+  const destination = { ...tree.find(pipe => pipe._id === to)! };
+  source.fed = assertSafeAmount(source.fed - amountCents);
+  destination.fed = assertSafeAmount(destination.fed + amountCents);
+
+  // Only leaves move capacity. Incoming funding closes any gap to the signed target first.
+  const hasChildren = tree.some(pipe => pipe.parentId === from || pipe.parentId === to);
+  let capacityMovedCents = 0;
+  if (!hasChildren) {
+    const sourceOverflow = source.capacity < 0 ? source.capacity - source.fed : 0;
+    const destinationOverflow = destination.fed - destination.capacity;
+    capacityMovedCents = Math.min(amountCents, Math.max(0, sourceOverflow, destinationOverflow));
+    source.capacity = assertSafeAmount(source.capacity - capacityMovedCents);
+    destination.capacity = assertSafeAmount(destination.capacity + capacityMovedCents);
+  }
+
+  const requested = tree.map(pipe => {
+    if (pipe._id === from) return source;
+    if (pipe._id === to) return destination;
     return pipe;
   });
-  const { updates, movements } = reconcileFunding(moved);
-  const finalFed = new Map(updates.map(update => [update._id, assertSafeAmount(update.fed)]));
-  return { changes: fundingChanges(tree, finalFed), moved, finalFed, movements };
+  const reconciled = fundingSnapshot(requested);
+  const { updates, movements } = reconcileFunding(requested);
+  // Count each net increase once, even when funding crosses several branches.
+  let redistributed = 0;
+  for (const { _id, fed } of updates) {
+    const pipe = reconciled.get(_id)!;
+    redistributed += Math.max(0, fed - pipe.fed);
+    pipe.fed = assertSafeAmount(fed);
+  }
+  const plan = { changes: fundingChanges(tree, reconciled), capacityMovedCents, movements };
+  return { plan, requested: { source, destination }, reconciled, redistributed };
 }
 
-function fundingChanges<Id extends string>(tree: readonly AllocationPipe<Id>[], finalFed: ReadonlyMap<Id, number>) {
-  const changes: { _id: Id; fed: number }[] = [];
+/** Each copy can be updated without changing the catalog or the requested balances. */
+function fundingSnapshot<Id extends string>(tree: readonly AllocationPipe<Id>[]) {
+  return new Map(tree.map(pipe => [
+    pipe._id,
+    {
+      ...pipe,
+      fed: assertSafeAmount(pipe.fed),
+      capacity: assertSafeAmount(pipe.capacity),
+    }
+  ]));
+}
+
+function fundingChanges<Id extends string>(
+  tree: readonly AllocationPipe<Id>[],
+  final: ReadonlyMap<Id, AllocationPipe<Id>>,
+) {
+  const changes: { _id: Id; fed: number; capacity?: number }[] = [];
   let net = 0n;
+  let netCapacity = 0n;
   for (const pipe of tree) {
-    const fed = finalFed.get(pipe._id)!;
-    if (fed === pipe.fed) continue;
+    const { fed, capacity } = final.get(pipe._id)!;
+    if (fed === pipe.fed && capacity === pipe.capacity) continue;
     net += BigInt(fed) - BigInt(pipe.fed);
-    changes.push({ _id: pipe._id, fed });
+    netCapacity += BigInt(capacity) - BigInt(pipe.capacity);
+    changes.push({ _id: pipe._id, fed, ...(capacity !== pipe.capacity ? { capacity } : {}) });
   }
-  if (net !== 0n) throw new Error("Allocation must conserve funding");
+  if (net !== 0n || netCapacity !== 0n) throw new Error("Allocation must conserve funding and capacity");
 
   // Check each addition in catalog order. Opposite-signed siblings can hide a rounded intermediate sum.
   const children = buildChildrenMap(tree);
-  function checkedTotal(id: Id): number {
-    let total = finalFed.get(id)!;
+  function checkedTotal(id: Id, field: "fed" | "capacity"): number {
+    let total = final.get(id)![field];
     for (const child of children.get(id) ?? []) {
-      total = assertSafeAmount(total + checkedTotal(child._id));
+      total = assertSafeAmount(total + checkedTotal(child._id, field));
     }
     return total;
   }
-  checkedTotal(tree[0]._id);
+  checkedTotal(tree[0]._id, "fed");
+  checkedTotal(tree[0]._id, "capacity");
   return changes;
 }
 
@@ -71,7 +116,7 @@ export function planFundingAllocation<Id extends string>(
   command: FundingAllocation<Id>,
 ) {
   const result = resolveAllocation(pipes, command);
-  return result.error ? result : { changes: result.changes, movements: result.movements };
+  return result.error ? result : result.plan;
 }
 
 /** Target warnings describe the request. Funding projections include automatic redistribution. */
@@ -81,25 +126,22 @@ export function previewFundingAllocation<Id extends string>(
 ) {
   const result = resolveAllocation(pipes, command);
   if (result.error) return result;
-  const { moved, finalFed, changes } = result;
-  const source = moved.find(pipe => pipe._id === command.from)!;
-  const destination = moved.find(pipe => pipe._id === command.to)!;
-  const totals = computePipeTree(moved.map(pipe => ({ ...pipe, fed: finalFed.get(pipe._id)! })));
-  const balance = (id: Id) => ({ own: finalFed.get(id)!, total: totals.get(id)!.fed });
-  const to = balance(destination._id);
-
-  // Count each net change once, including redistribution through other branches.
-  let redistributed = 0;
-  for (const pipe of moved) {
-    redistributed += Math.max(0, finalFed.get(pipe._id)! - pipe.fed);
+  const { plan, requested, reconciled, redistributed } = result;
+  const { source, destination } = requested;
+  const totals = computePipeTree([...reconciled.values()]);
+  function balance(id: Id) {
+    const { fed, capacity } = reconciled.get(id)!;
+    return { own: fed, total: totals.get(id)!.fed, capacity };
   }
+
   return {
-    from: balance(source._id),
-    to: { ...to, debt: outstandingDebt({ fed: to.own, spent: destination.spent }) },
+    capacityMovedCents: plan.capacityMovedCents,
+    from: balance(command.from),
+    to: { ...balance(command.to), debt: outstandingDebt(reconciled.get(command.to)!) },
     overLimit: source.capacity < 0 ? Math.max(0, outstandingDebt(source) + source.capacity) : 0,
     overTarget: destination.capacity > 0 ? Math.max(0, destination.fed - destination.capacity) : 0,
     redistributed: assertSafeAmount(redistributed),
-    unchanged: changes.length === 0,
+    unchanged: plan.changes.length === 0,
   };
 }
 
@@ -117,24 +159,25 @@ export function planFundingDistribution<Id extends string>(
   if (!children.has(pipeId)) return { error: "DISTRIBUTION_REQUIRES_CHILDREN" } as const;
 
   const totals = computePipeTree(branches);
-  const finalFed = new Map(tree.map(pipe => [pipe._id, assertSafeAmount(pipe.fed)]));
+  const distributed = fundingSnapshot(tree);
   const movements: FundingMovement<Id>[] = [];
   // Refunds can increase liquidity beyond the amount on hand. This action never borrows.
   const available = Math.max(0, Math.min(source.fed, availableFunding(source)));
   const queue = [{ id: pipeId, budget: available }];
   for (const { id, budget } of queue) {
+    const parent = distributed.get(id)!;
     const targets = (children.get(id) ?? []).map(child => {
       const { capacity, fed } = totals.get(child._id)!;
       return { id: child._id, priority: child.priority, capacity: assertSafeAmount(capacity), fed: assertSafeAmount(fed) };
     });
     for (const { childId, amount } of calculatePipeAllocations(budget, targets)) {
-      const received = assertSafeAmount(finalFed.get(childId)! + amount);
+      const child = distributed.get(childId)!;
       movements.push({ from: id, to: childId, amountCents: amount });
-      finalFed.set(id, assertSafeAmount(finalFed.get(id)! - amount));
-      finalFed.set(childId, received);
-      if (received > 0 && children.has(childId)) queue.push({ id: childId, budget: Math.min(amount, received) });
+      parent.fed = assertSafeAmount(parent.fed - amount);
+      child.fed = assertSafeAmount(child.fed + amount);
+      if (child.fed > 0 && children.has(childId)) queue.push({ id: childId, budget: Math.min(amount, child.fed) });
     }
   }
-  const remaining = available - (source.fed - finalFed.get(pipeId)!);
-  return { available, remaining, movements, changes: fundingChanges(tree, finalFed) };
+  const remaining = available - (source.fed - distributed.get(pipeId)!.fed);
+  return { available, remaining, movements, changes: fundingChanges(tree, distributed) };
 }

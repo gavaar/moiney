@@ -35,11 +35,11 @@ export const HistoryRow = memo(function HistoryRow({ item, expanded, pipesById, 
       expansion={expansion && { summary: expansion.summary, expanded, onToggle: () => onToggle(item.key) }}
     />;
   }
+  if (item.kind === "movement") return <AllocationHistoryRow movement={item.event} destinationOnly={item.destinationOnly} />;
   const row = item.row;
-  if (row.kind === "reconciliation") {
-    return <AllocationHistoryRow movements={row.movements} expanded={expanded} onToggle={() => onToggle(item.key)} />;
+  if (row.kind === "reconciliation" || row.kind === "allocation") {
+    return <AllocationHistoryRow row={row} expanded={expanded} onToggle={() => onToggle(item.key)} />;
   }
-  if (row.kind === "allocation") return <AllocationHistoryRow event={row.event} />;
   if (row.kind === "settlement") {
     const pipe = pipesById?.[row.event.pipeId];
     const event = pipe ? { ...row.event, name: pipe.name, icon: pipe.icon } : row.event;

@@ -34,11 +34,11 @@ async function checkPipeLimit(
 async function applyFundingPlan(
   ctx: MutationCtx,
   pipes: Doc<"pipes">[],
-  plan: { movements: FundingMovement<Id<"pipes">>[]; changes: { _id: Id<"pipes">; fed: number }[] },
+  plan: { movements: FundingMovement<Id<"pipes">>[]; changes: { _id: Id<"pipes">; fed: number; capacity?: number }[] },
   now: number,
 ): Promise<null> {
   await recordReconciliation(ctx, pipes, plan.movements, now);
-  await Promise.all(plan.changes.map(({ _id, fed }) => ctx.db.patch("pipes", _id, { fed })));
+  await Promise.all(plan.changes.map(({ _id, ...balances }) => ctx.db.patch("pipes", _id, balances)));
   return null;
 }
 
@@ -63,15 +63,20 @@ export async function distributeFundingOperation(
 export async function allocateFundingOperation(
   ctx: MutationCtx,
   userId: Id<"users">,
-  command: FundingAllocation<Id<"pipes">> & { description?: string },
+  command: FundingAllocation<Id<"pipes">> & { expectedCapacityMovedCents?: number; description?: string },
   now: number,
 ): Promise<null> {
   const pipes = await loadAccountPipes(ctx, userId);
   const plan = planFundingAllocation(pipes, command);
   if ("error" in plan) throw new ConvexError({ code: plan.error });
+  // Older clients submit without a preview. Never let a reviewed move silently change size or become a no-op.
+  if (command.expectedCapacityMovedCents !== undefined &&
+      (command.expectedCapacityMovedCents !== plan.capacityMovedCents || !plan.changes.length)) {
+    throw new ConvexError({ code: "ALLOCATION_CHANGED" });
+  }
   const source = pipes.find(pipe => pipe._id === command.from)!;
   const destination = pipes.find(pipe => pipe._id === command.to)!;
-  await recordAllocationHistory(ctx, source, destination, command.amountCents, now, command.description);
+  await recordAllocationHistory(ctx, source, destination, command.amountCents, plan.capacityMovedCents, now, command.description);
   return applyFundingPlan(ctx, pipes, plan, now);
 }
 

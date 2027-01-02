@@ -52,16 +52,19 @@ hierarchy for subtree totals, settlement, inheritance and deletion freezes.
 A manual loan starts with zero `fed`. Its negative capacity sets the borrowing
 limit. Changing the limit alone leaves the balance intact, even when the new
 limit is below the outstanding debt. Borrow by [allocating](#manual-allocation)
-from the loan. For example, allocating 100 from an unused loan with capacity
+from the loan. For example, allocating 100 to the parent from an unused loan with capacity
 −1,000 leaves its `fed` at −100. Switching that loan to automatic funding draws
 the remaining 900 and passes it to the owner.
 
-Repay debt by allocating funding back to the pipe. A manual loan with −100 in
-own `fed` keeps a payment of 30, leaving −70. A payment of 110 instead leaves
-+10 available until [settlement](#d008-rule-execution-and-cap-update) accounts
-for spending and returns any surplus to the parent. Automatic funding can
-immediately borrow again, even after [contingency coverage](#d023-settlement-time-contingency-coverage).
+Allocating from a parent to a loan leaves its borrowing limit unchanged.
+A manual loan with −100 in own `fed` keeps a payment of 30, leaving −70.
+A payment of 110 from the parent instead leaves +10 available until
+[settlement](#d008-rule-execution-and-cap-update) accounts for spending and
+returns any surplus to the parent. Automatic funding can immediately borrow
+again, even after [contingency coverage](#d023-settlement-time-contingency-coverage).
 History shows the repayment and any automatic borrowing separately.
+[Allocating from another leaf](#manual-allocation) can reduce the borrowing
+limit or turn the loan into a budget.
 
 ### Manual allocation
 
@@ -71,21 +74,41 @@ funding mode. The normal single-amount limit applies. To move funds in the
 opposite direction, exchange the source and destination.
 
 Subtract the amount from the source's own `fed` and add it to the destination's
-own `fed`. A pipe can go into debt or exceed its capacity. Apply both changes
-before [automatic reconciliation](#funding-mode), which can redistribute part
-or all of the amount. The tree's total funding and boiler principal stay
-unchanged. Allocation leaves spending, pending adjustments, capacity and
-settlement schedules untouched and never triggers a spending rule.
+own `fed`. A pipe can go into debt or exceed its capacity. An allocation
+involving a parent or root moves funding only. Between leaves, calculate
+capacity movement from the requested funding balances and original capacities,
+ignoring spending and pending adjustments.
+
+- At the destination, count funding above its signed capacity, even when that
+  capacity is negative. Incoming funds first close any gap to the target.
+- At a negative-capacity source, count how far funding falls below capacity.
+  With nonnegative capacity, the source can become underfunded without
+  requiring a capacity change.
+
+Move the larger of these two amounts from source capacity to destination
+capacity, bounded between zero and the allocation amount. Sending 50 to a
+budget holding 80 of 100 moves 30 of capacity if the source is a budget.
+The same applies when the destination holds −120 against a capacity of −100.
+The first 20 covers debt beyond the limit. The remaining 30 brings both
+funding and capacity to −70. With funding already at the signed target,
+the entire allocation moves capacity, including through zero.
+
+Apply both sides atomically before [automatic reconciliation](#funding-mode),
+which can redistribute part or all of the funding. The tree's total funding,
+total capacity and boiler principal stay unchanged. Allocation preserves
+spending, pending adjustments, capacity update rules and settlement schedules.
+It never triggers a spending rule, even when the new target falls below spending.
+A reverse allocation uses current balances and may move a different amount of
+capacity. The [history entry](events.md#manual-allocations) records both amounts.
 
 The [allocation form](../ui.md#manual-funding-allocation) checks the requested
 move against the source's available funding, `max(0, ownFed - ownSpent)`.
-Pending adjustments remain unavailable until settlement. Positive capacity is
-a funding target for the destination. For a negative source capacity, compare
-the [outstanding debt](reporting.md#d008-presentation-statistics) after the requested
-withdrawal with the borrowing limit, including the source's own spending and
-refunds. Zero sets neither warning threshold. These checks happen before
-redistribution, while projected balances and remaining debt include its effects.
-The [history entry](events.md#manual-allocations) records the requested move.
+Pending adjustments remain unavailable until settlement. Check the requested
+balances against the resulting positive target or negative borrowing limit
+before redistribution. [Outstanding debt](reporting.md#d008-presentation-statistics)
+includes spending and refunds. Projected balances and remaining debt include
+redistribution. The server recomputes the move and rejects a reviewed request
+if its expected capacity movement has changed or no balances would change.
 
 A [deletion freeze](deletion.md#d002-pipe-deletion-and-transaction-history)
 anywhere in the tree blocks allocation. External feeds enter at roots.

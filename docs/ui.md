@@ -222,17 +222,22 @@ icons; clearing the creation form restores automatic defaults.
 
 Pipe options opens [Allocate funding](domain/accounting.md#manual-allocation)
 within the selected tree. A root starts as the source. An inner pipe starts as
-the destination with its owner as the source. Users can change either endpoint
-or swap them. Only the amount and two distinct pipes are required.
+the destination. Manual funding preselects its owner as the source and automatic
+funding leaves the source empty. Users can swap even with one endpoint empty.
 
 The preview shows each endpoint's own funding, its target or borrowing limit
-when set, and the subtree total when it differs from own funding.
+before and after the move, and the subtree total when it differs from own funding.
+It explains how much capacity moves or that only funding moves, including
+changes to borrowing limits, conversions between budgets and loans, and
+spending above a reduced target. A move leaving all funding and capacity
+unchanged cannot be confirmed.
 If automatic funding reverses some or all of a repayment, the redistribution
 warning shows how much debt will remain.
 One acknowledgement covers all warnings about available
 funding, capacity and automatic redistribution. Changing the requested move
 or its projected consequences resets that acknowledgement. Editing the
-optional description leaves it intact.
+optional description leaves it intact. A successful allocation selects and
+expands Latest if the pipe where the form opened is still in focus.
 
 Parents also offer [Distribute available funding](domain/accounting.md#one-time-distribution).
 The preview shows the parent's available and remaining amounts and each

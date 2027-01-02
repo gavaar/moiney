@@ -68,13 +68,20 @@ describe("event History snapshots", () => {
       createdAt: 10,
       occurredAt: 10,
       description: "Summer",
+      capacityMovedCents: 200,
     };
     await store.mergeHead([incoming], false, 1);
     const hydrated = new EventHistoryStore("alice", disk);
     await hydrated.hydrate();
     expect(hydrated.read().entries).toEqual([incoming]);
     const valid = disk.values.get("event-history:alice")!;
-    for (const patch of [{ amountCents: -1500 }, { targetName: 1 }, { description: false }]) {
+    for (const patch of [
+      { amountCents: -1500 },
+      { targetName: 1 },
+      { description: false },
+      { capacityMovedCents: 1501 },
+      { capacityMovedCents: "200" },
+    ]) {
       const corrupted = JSON.parse(valid);
       Object.assign(corrupted.entries[0].entry, patch);
       disk.values.set("event-history:alice", JSON.stringify(corrupted));

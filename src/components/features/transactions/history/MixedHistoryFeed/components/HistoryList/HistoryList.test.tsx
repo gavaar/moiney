@@ -66,11 +66,17 @@ describe("loaded event History interaction", () => {
     props.loadMore.mockReset(); props.refresh.mockReset();
   });
 
-  it("shows a read-only allocation in the requested direction from just the destination snapshot", () => {
+  it.each([
+    { capacityMovedCents: 1500, summary: "(15.00 cap)", detail: "Capacity moved 15.00" },
+    { capacityMovedCents: 2500, summary: "(25.00 cap)", detail: "Capacity moved 25.00" },
+    { capacityMovedCents: 0, summary: null, detail: "Funding only" },
+    { capacityMovedCents: undefined, summary: null, detail: "Funding only" },
+  ])("expands a read-only manual allocation with $capacityMovedCents cents of capacity", ({ capacityMovedCents, summary, detail }) => {
     const incoming: HistoryEntry = {
       id: id("incoming"),
       operationId: id("outgoing"),
       type: "allocation",
+      capacityMovedCents,
       occurredAt: june,
       createdAt: june,
       pipeId: trip.pipeId,
@@ -84,14 +90,28 @@ describe("loaded event History interaction", () => {
     };
     render(<HistoryList {...props} entries={[incoming]} filters={{ pipeIds: [trip.pipeId] }} />);
     expect(screen.getByRole("button", { name: "Event type: Manual allocation" })).toBeTruthy();
-    expect(screen.getByLabelText("Allocated 25.00 from Main to Madrid, Jun 15, 2026, Summer")).toBeTruthy();
-    expect(screen.getByText("Summer")).toBeTruthy();
+    const name = `Allocated 25.00 from Main to Madrid, ${detail}, Jun 15, 2026, Summer`;
+    const collapsed = screen.getByRole("button", { name, expanded: false });
+    expect(within(collapsed).getByText("25.00")).toBeTruthy();
+    expect(within(collapsed).getByText("Jun 15")).toBeTruthy();
+    expect(within(collapsed).queryByText(/cap\)/)?.textContent ?? null).toBe(summary);
+    expect(screen.queryByText(detail)).toBeNull();
+    expect(screen.queryByText("Summer")).toBeNull();
+
+    fireEvent.click(collapsed);
+    const expanded = screen.getByRole("button", { name, expanded: true });
+    expect(within(expanded).getByText(detail)).toBeTruthy();
+    expect(within(expanded).getByText("Summer")).toBeTruthy();
+    expect(within(expanded).getByText("Jun 15")).toBeTruthy();
+    expect(within(expanded).queryByText(/cap\)/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Repeat|Edit|Delete/i })).toBeNull();
+    fireEvent.click(expanded);
+    expect(screen.queryByText("Summer")).toBeNull();
     expect(mocks.query).not.toHaveBeenCalled();
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  it("expands a mirror-only run and keeps it open as more movements load in execution order", () => {
+  it("expands a mirror-only run and follows the flow as more movements load", () => {
     const incoming: HistoryEntry = {
       id: id("incoming"),
       operationId: id("outgoing"),
@@ -121,11 +141,25 @@ describe("loaded event History interaction", () => {
     const view = render(<HistoryList {...props} entries={[later]} filters={filters} />);
     expect(screen.getByRole("button", { name: "Event type: Automatic allocation" })).toBeTruthy();
     expect(screen.queryByLabelText(/^Allocated /)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Automatic allocation, 1 movement,/, expanded: false }));
-    expect(screen.getByLabelText("Allocated 15.00 from Madrid to Flights, Jun 15, 2026")).toBeTruthy();
+    const single = screen.getByRole("button", { name: "Automatic allocation, 1 movement, Madrid → Flights, 15.00 redistributed, Jun 15, 2026", expanded: false });
+    expect(within(single).getByText("1")).toBeTruthy();
+    expect(within(single).getByText("15.00")).toBeTruthy();
+    expect(within(single).getByText("Jun 15")).toBeTruthy();
+    expect(within(single).queryByText(/Automatic allocation|movement/)).toBeNull();
+    fireEvent.click(single);
+    const movement = screen.getByLabelText("Allocated 15.00 from Madrid to Flights, Jun 15, 2026");
+    expect(within(movement).getByText("15.00")).toBeTruthy();
+    expect(within(movement).queryByText(/Jun 15/)).toBeNull();
 
     view.rerender(<HistoryList {...props} entries={[later, incoming]} filters={filters} />);
-    const group = screen.getByRole("button", { name: /Automatic allocation, 2 movements,/, expanded: true });
+    const group = screen.getByRole("button", { name: /Automatic allocation, 2 movements, Main, 25.00 redistributed/, expanded: true });
+    expect(within(group).getByText("2")).toBeTruthy();
+    expect(within(group).getByText("25.00")).toBeTruthy();
+    expect(within(group).getByText("Main")).toBeTruthy();
+    expect(within(group).queryByText("Madrid")).toBeNull();
+    const onward = within(screen.getByLabelText("Allocated 15.00 from Madrid to Flights, Jun 15, 2026"));
+    expect(onward.getByText("Flights")).toBeTruthy();
+    expect(onward.queryByText("Madrid")).toBeNull();
     expect(screen.getAllByLabelText(/^Allocated /).map(row => row.getAttribute("aria-label"))).toEqual([
       "Allocated 25.00 from Main to Madrid, Jun 15, 2026",
       "Allocated 15.00 from Madrid to Flights, Jun 15, 2026",
@@ -133,7 +167,45 @@ describe("loaded event History interaction", () => {
     expect(screen.queryByRole("button", { name: /Repeat|Edit|Delete/i })).toBeNull();
     fireEvent.click(group);
     expect(screen.queryByLabelText(/^Allocated /)).toBeNull();
+    expect(screen.getByText("25.00")).toBeTruthy();
     expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it("shows exact cents when distinct automatic transfers together exceed the safe integer range", () => {
+    const first: HistoryEntry = {
+      id: id("first"),
+      operationId: id("first"),
+      type: "automatic_allocation",
+      sequence: 0,
+      occurredAt: june,
+      createdAt: june,
+      pipeId: payer.pipeId,
+      name: "Main",
+      icon: "wallet",
+      amountCents: -Number.MAX_SAFE_INTEGER,
+      targetPipeId: trip.pipeId,
+      targetName: "Madrid",
+      targetIcon: "airplane",
+    };
+    const second = {
+      ...first,
+      id: id("second"),
+      operationId: id("second"),
+      reconciliationId: first.operationId,
+      sequence: 1,
+      pipeId: pipe("loan"),
+      name: "Loan",
+      amountCents: -10,
+      targetPipeId: pipe("flights"),
+      targetName: "Flights",
+    };
+    render(<HistoryList {...props} entries={[first, second]} />);
+    expect(screen.getByText("2 sources")).toBeTruthy();
+    expect(screen.getByText("90,071,992,547,410.01")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Automatic allocation, 2 movements, 2 sources/ }));
+    const loan = within(screen.getByLabelText(/Allocated 0.10 from Loan to Flights/));
+    expect(loan.getByText("Loan")).toBeTruthy();
+    expect(loan.getByText("Flights")).toBeTruthy();
   });
 
   it("opens read-only settlement details in the selected pipe without financial reads or navigation", async () => {

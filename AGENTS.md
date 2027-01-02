@@ -47,6 +47,22 @@ performance work. Skills live under `.agents/skills/`.
 - Add compatibility paths only for persisted data, shipped behavior, or external consumers, not hypothetical needs.
 - Pending and in-progress decisions are not shipped guarantees; check the relevant guide's status.
 
+## Pull Requests
+
+When creating a PR, append a short, copy-pastable Markdown block to the end of
+the PR body. Keep the code fence, replace the placeholders with actual changes,
+and use `- None` for an empty section.
+
+```markdown
+<Summarize the PR in one sentence.>
+
+## Changes
+- <Describe each user-facing change, such as a visual update, feature, or fix.>
+
+## Tech changes
+- <Describe each technical change, such as a dependency update or refactor.>
+```
+
 ## Architecture
 
 - `src/app/` contains thin routes: composition, parameters, navigation only. Keep tests, helpers, types, and feature components outside it; Router bundles matching source files as routes.
@@ -84,3 +100,24 @@ performance work. Skills live under `.agents/skills/`.
 - Do not append implementation summaries, completed-task notes, or rollout progress. Completed migration history belongs in Git unless it still constrains supported data or operations.
 - Keep one authoritative home per detailed rule; link rather than duplicate. Code owns implementation details, tests demonstrate behavior, and docs explain constraints and non-obvious reasons.
 - Add a discovery link for new guides, not a global instruction entry. Keep this startup guide around 80-120 lines; move task-specific detail to references rather than removing safeguards.
+
+<!-- BEGIN:convex-agent-rules -->
+
+## This is NOT the Convex you know
+
+<!-- prettier-ignore -->
+This version of Convex may differ from your training data: APIs, conventions and
+recommended components may all have changed. Before writing any Convex code,
+read `node_modules/convex/docs/what-to-use-when.md` first, then the relevant
+guide in `node_modules/convex/docs/`. They match the installed version.
+
+<!-- prettier-ignore -->
+If your user has no Convex account, `npx convex dev` runs a backend on this
+machine only. To put the app online without an account, follow
+`node_modules/convex/docs/auth.md`.
+
+`npx convex dev` adds this block back if it's removed, so commit it with your
+work.
+
+<!-- To turn this off, run npx convex ai-files disable. -->
+<!-- END:convex-agent-rules -->

@@ -79,14 +79,15 @@ describe("Liquidity", () => {
   describe("proportional widths", () => {
     it("scales bars relative to biggest value", () => {
       render(<Liquidity fed={100} capacity={150} spent={50} />);
-      const biggest = 150;
       const fedBar = screen.getByTestId("fed-bar");
       const spentBar = screen.getByTestId("spent-bar");
       const capBar = screen.getByTestId("capacity-bar");
 
-      expect(capBar.style.width).toBe(`${(150 / biggest) * 100}%`);
-      expect(fedBar.style.width).toBe(`${(100 / biggest) * 100}%`);
-      expect(spentBar.style.width).toBe(`${(50 / biggest) * 100}%`);
+      expect(capBar.style.width).toBe("100%");
+      for (const [bar, percentage] of [[fedBar, 200 / 3], [spentBar, 100 / 3]] as const) {
+        expect(bar.style.width).toMatch(/%$/);
+        expect(Number.parseFloat(bar.style.width)).toBeCloseTo(percentage, 4);
+      }
     });
 
     it("uses spent as biggest when it exceeds fed and capacity", () => {

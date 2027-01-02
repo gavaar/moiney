@@ -41,7 +41,7 @@ it("only accepts external funding at a root", async () => {
   expect(await read(root)).toMatchObject({ fed: 300, contributedFed: 250 });
 });
 
-it("keeps a manual credit limit independent of the amount borrowed, even after lowering it", async () => {
+it("moves capacity when borrowing fills a budget or exceeds a lowered limit", async () => {
   const { auth, root, sibling, read } = await setup();
   const card = await auth.mutation(api.pipes.addPipe, {
     parentId: root, name: "Card", icon: "card", priority: 1, capacity: -100_000,
@@ -52,8 +52,8 @@ it("keeps a manual credit limit independent of the amount borrowed, even after l
 
   const borrow = (amountCents: number) => auth.mutation(api.pipes.allocateFunding, { from: card, to: sibling, amountCents });
   await borrow(10_000);
-  expect(await read(card)).toMatchObject({ capacity: -100_000, fed: -10_000, spent: 0 });
-  expect(await read(sibling)).toMatchObject({ fed: 10_000, spent: 0 });
+  expect(await read(card)).toMatchObject({ capacity: -109_900, fed: -10_000, spent: 0 });
+  expect(await read(sibling)).toMatchObject({ fed: 10_000, capacity: 10_000, spent: 0 });
   for (const capacity of [-120_000, -5_000, -10_000]) {
     await auth.mutation(api.pipes.updatePipe, { pipeId: card, capacity });
     expect(await read(card)).toMatchObject({ capacity, fed: -10_000, spent: 0 });
@@ -61,14 +61,45 @@ it("keeps a manual credit limit independent of the amount borrowed, even after l
   expect(await allocations()).toMatchObject([{ type: "allocation", amountCents: -10_000 }]);
 
   await borrow(1);
-  expect(await read(card)).toMatchObject({ capacity: -10_000, fed: -10_001, spent: 0 });
+  expect(await read(card)).toMatchObject({ capacity: -10_001, fed: -10_001, spent: 0 });
   expect(await read(sibling)).toMatchObject({ fed: 10_001, spent: 0 });
   expect(await read(root)).toMatchObject({ fed: 200, contributedFed: 150 });
   const catalog = await auth.query(api.pipes.getPipes, {});
   expect(catalog.find(pipe => pipe._id === root)).toMatchObject({ fed: 200, spent: 0 });
   expect(await allocations()).toMatchObject([
-    { type: "allocation", amountCents: -1 }, { type: "allocation", amountCents: -10_000 },
+    { type: "allocation", amountCents: -1 },
+    { type: "allocation", amountCents: -10_000 },
   ]);
+});
+
+it("saves both capacity changes and both history perspectives without settling an overspent budget", async () => {
+  const { t, auth, leaf, sibling, read } = await setup();
+  await t.run(async ctx => {
+    await ctx.db.patch("pipes", leaf, { fed: 100, spent: 90, rule: "spend_overflow", pendingFedAdjustment: 5 });
+    await ctx.db.patch("pipes", sibling, { fed: 80 });
+  });
+  const before = await read(leaf);
+  await auth.mutation(api.pipes.allocateFunding, { from: leaf, to: sibling, amountCents: 50, expectedCapacityMovedCents: 30 });
+  expect(await read(leaf)).toEqual({ ...before, fed: 50, capacity: 70 });
+  expect(await read(sibling)).toMatchObject({ fed: 130, capacity: 130 });
+  for (const [pipeId, amountCents] of [[leaf, -50], [sibling, 50]] as const) {
+    const history = await auth.query(api.events.latest, { pipeId });
+    expect(history[0]).toMatchObject({ type: "allocation", amountCents, capacityMovedCents: 30 });
+  }
+});
+
+it("rejects a stale capacity preview or a newly reversed allocation without recording history", async () => {
+  const { auth, leaf, sibling, root, read } = await setup();
+  await auth.mutation(api.pipes.updatePipe, { pipeId: sibling, fundingMode: "automatic" });
+  const before = await Promise.all([read(leaf), read(sibling)]);
+  const history = await auth.query(api.events.latest, {});
+  for (const from of [leaf, root]) {
+    await expect(auth.mutation(api.pipes.allocateFunding, {
+      from, to: sibling, amountCents: 50, expectedCapacityMovedCents: 0,
+    })).rejects.toMatchObject({ data: { code: "ALLOCATION_CHANGED" } });
+  }
+  expect(await Promise.all([read(leaf), read(sibling)])).toEqual(before);
+  expect(await auth.query(api.events.latest, {})).toEqual(history);
 });
 
 it("draws only the unused credit on automatic opt-in and keeps the balance on opt-out", async () => {
@@ -110,8 +141,8 @@ it("moves own funding between a boiler, intermediate pipes and leaves without sp
   await allocate(sibling, root, 100);
   expect(await read(parent)).toEqual({ ...before, fed: -20 });
   expect(await read(root)).toMatchObject({ fed: 270, contributedFed: 150 });
-  expect(await read(leaf)).toMatchObject({ fed: 105, spent: -10 });
-  expect(await read(sibling)).toMatchObject({ fed: -125, spent: 15, capacity: -100 });
+  expect(await read(leaf)).toMatchObject({ fed: 105, spent: -10, capacity: 75 });
+  expect(await read(sibling)).toMatchObject({ fed: -125, spent: 15, capacity: -75 });
   const catalog = await auth.query(api.pipes.getPipes, {});
   expect(catalog.find(pipe => pipe._id === root)).toMatchObject({
     fed: 230, contributedFed: 150, spent: 35, pendingFedAdjustment: 5,
@@ -181,8 +212,13 @@ it("blocks the whole tree during deletion but allows allocations in other trees"
   });
   await t.run(async ctx => {
     const deletionJobId = await ctx.db.insert("pipeDeletionJobs", {
-      userId, deleteTransactions: false, memberPipeIds: [sibling], initialBalance: 0,
-      phase: "processingTransactions", memberIndex: 0, historySource: "events",
+      userId,
+      deleteTransactions: false,
+      memberPipeIds: [sibling],
+      initialBalance: 0,
+      phase: "processingTransactions",
+      memberIndex: 0,
+      historySource: "events",
     });
     await ctx.db.patch("pipes", sibling, { deletionJobId });
   });
@@ -225,12 +261,28 @@ it("records the requested allocation at execution time even when automatic fundi
   expect(returned).toMatchObject({ type: "automatic_allocation", amountCents: 90, operationId: released.id, occurredAt: now });
   expect(released).toMatchObject({ type: "automatic_allocation", amountCents: -90, occurredAt: now });
   expect(outgoing).toMatchObject({
-    type: "allocation", name: "Savings", icon: "wallet", pipeId: root, targetPipeId: sibling,
-    targetName: "Meals", targetIcon: "wallet", occurredAt: now, description: "Summer trip", amountCents: -90,
+    type: "allocation",
+    name: "Savings",
+    icon: "wallet",
+    pipeId: root,
+    targetPipeId: sibling,
+    targetName: "Meals",
+    targetIcon: "wallet",
+    occurredAt: now,
+    description: "Summer trip",
+    amountCents: -90,
   });
   expect(incoming).toMatchObject({
-    type: "allocation", name: "Meals", icon: "wallet", pipeId: sibling, targetPipeId: root,
-    targetName: "Savings", targetIcon: "wallet", occurredAt: now, description: "Summer trip", amountCents: 90,
+    type: "allocation",
+    name: "Meals",
+    icon: "wallet",
+    pipeId: sibling,
+    targetPipeId: root,
+    targetName: "Savings",
+    targetIcon: "wallet",
+    occurredAt: now,
+    description: "Summer trip",
+    amountCents: 90,
   });
   expect(outgoing.operationId).toBe(outgoing.id);
   expect(incoming.operationId).toBe(outgoing.id);
@@ -334,8 +386,13 @@ it("rejects foreign, frozen, childless or changed distribution plans before any 
     .rejects.toMatchObject({ data: { code: "DISTRIBUTION_CHANGED" } });
   await t.run(async ctx => {
     const deletionJobId = await ctx.db.insert("pipeDeletionJobs", {
-      userId, deleteTransactions: false, memberPipeIds: [leaf], initialBalance: 0,
-      phase: "processingTransactions", memberIndex: 0, historySource: "events",
+      userId,
+      deleteTransactions: false,
+      memberPipeIds: [leaf],
+      initialBalance: 0,
+      phase: "processingTransactions",
+      memberIndex: 0,
+      historySource: "events",
     });
     await ctx.db.patch("pipes", leaf, { deletionJobId });
   });

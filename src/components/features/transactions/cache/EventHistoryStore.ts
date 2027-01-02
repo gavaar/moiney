@@ -130,7 +130,12 @@ function isCachedAllocation(entry: Record<string, unknown>) {
       (description !== undefined && typeof description !== "string")) return false;
 
   const perspective = { id, operationId, pipeId, targetPipeId, amountCents };
-  if (entry.type === "allocation") return isValidAllocationPerspective({ ...perspective, type: entry.type });
+  const { capacityMovedCents } = entry;
+  if (entry.type === "allocation") {
+    if (capacityMovedCents !== undefined && typeof capacityMovedCents !== "number") return false;
+    return isValidAllocationPerspective({ ...perspective, type: entry.type, capacityMovedCents });
+  }
+  if (capacityMovedCents !== undefined) return false;
 
   const { sequence, reconciliationId } = entry;
   if (entry.type !== "automatic_allocation" || typeof sequence !== "number" || description !== undefined ||

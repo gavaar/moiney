@@ -113,7 +113,8 @@ function navigationFixture(pathname: string, pipeNames: string[], coldSettings =
     returnToIndex: () => { root = apply(root, pipes.key, StackActions.popTo("index")); },
     open: (type: "NAVIGATE" | "POP_TO") => {
       const action = resolveNavigationDestination({ targetState, navigationState: root, routeNode, registry, action: { type, payload: {} } });
-      root = apply(root, action.target!, action);
+      if (!action?.target) throw new Error(`No Pipes destination for ${type}`);
+      root = apply(root, action.target, action);
     },
     focused: () => focusedNames(root).join("/"),
     pipeKeys: () => findState(root, "pipes-stack")?.routes.map(route => route.key).join(","),

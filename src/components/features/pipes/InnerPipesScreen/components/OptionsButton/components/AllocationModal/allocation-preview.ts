@@ -5,13 +5,23 @@ import type { PipeModel } from "@features/pipes/data/pipes";
 import { formatAmount } from "@/lib/format";
 
 type PipeId = PipeModel["id"];
+
+/**
+ * Only actionable previews can be acknowledged. The key covers the request and all
+ * displayed consequences, so editing the optional description preserves acceptance.
+ */
 type Preview = {
   from?: string;
   to?: string;
-  command?: FundingAllocation<PipeId>;
-  error?: string;
   warnings: string[];
-};
+} & (
+  | { command?: never; confirmationKey?: never; error?: string }
+  | {
+    command: FundingAllocation<PipeId> & { expectedCapacityMovedCents: number };
+    confirmationKey: string;
+    error?: never;
+  }
+);
 
 export function allocationTree(catalog: readonly PipeModel[], pipeId: PipeId) {
   return findAccountingTree([...ownBalances(catalog).values()], pipeId) ?? [];
@@ -20,16 +30,47 @@ export function allocationTree(catalog: readonly PipeModel[], pipeId: PipeId) {
 type AllocationTree = ReturnType<typeof allocationTree>;
 type Endpoint = AllocationTree[number];
 
-function funding(endpoint: Endpoint, after?: { own: number; total: number }) {
+function capacityLabel(capacity: number) {
+  if (capacity === 0) return "Capacity";
+  return capacity > 0 ? "Target" : "Borrowing limit";
+}
+
+function funding(endpoint: Endpoint, after?: { own: number; total: number; capacity: number }) {
   const balance = (before: number, after?: number) =>
     after === undefined || before === after ? formatAmount(before) : `${formatAmount(before)} → ${formatAmount(after)}`;
   const details = [`Own funding ${balance(endpoint.fed, after?.own)}`];
   if (endpoint.fed !== endpoint.pipe.fed || after?.own !== after?.total) {
     details.push(`Total ${balance(endpoint.pipe.fed, after?.total)}`);
   }
-  if (endpoint.capacity > 0) details.push(`Target ${formatAmount(endpoint.capacity)}`);
-  if (endpoint.capacity < 0) details.push(`Borrowing limit ${formatAmount(-endpoint.capacity)}`);
+  const before = endpoint.capacity;
+  const next = after?.capacity ?? before;
+  if (before !== 0 || next !== 0) {
+    const label = capacityLabel(before);
+    details.push(label === capacityLabel(next)
+      ? `${label} ${balance(Math.abs(before), Math.abs(next))}`
+      : `${label} ${formatAmount(Math.abs(before))} → ${capacityLabel(next)} ${formatAmount(Math.abs(next))}`);
+  }
   return details.join(" · ");
+}
+
+function capacityWarnings({ capacity, pipe, spent }: Endpoint, next: number) {
+  const warnings: string[] = [];
+  if (next === capacity) return warnings;
+
+  const name = pipe.name;
+  if (next === 0) {
+    warnings.push(`${name}’s capacity will be zero.`);
+  } else if (next < 0 && capacity >= 0) {
+    warnings.push(`${name} will become a loan with a borrowing limit of ${formatAmount(-next)}.`);
+  } else if (next > 0 && capacity < 0) {
+    warnings.push(`${name} will become a budget with a target of ${formatAmount(next)}.`);
+  } else if (next < 0) {
+    warnings.push(`${name}’s borrowing limit will change from ${formatAmount(-capacity)} to ${formatAmount(-next)}.`);
+  }
+  if (next >= 0 && next < capacity && spent > next) {
+    warnings.push(`${name}’s spending of ${formatAmount(spent)} exceeds the new capacity of ${formatAmount(next)}.`);
+  }
+  return warnings;
 }
 
 function redistributionDetail(destination: Endpoint, amount: number, after: { own: number; debt: number }, unchanged: boolean) {
@@ -80,6 +121,13 @@ export function previewAllocation(tree: AllocationTree, from: string | null, to:
   if ("error" in outcome) return { ...current, error: "Choose two different pipes in the same tree." };
 
   const warnings: string[] = [];
+  const { capacityMovedCents } = outcome;
+  if (!outcome.unchanged) {
+    warnings.push(capacityMovedCents
+      ? `This will also move ${formatAmount(capacityMovedCents)} of capacity from ${source.pipe.name} to ${destination.pipe.name}.`
+      : "This moves funding only. Capacity will stay the same.");
+    warnings.push(...capacityWarnings(source, outcome.from.capacity), ...capacityWarnings(destination, outcome.to.capacity));
+  }
   if (amountCents > available) {
     warnings.push(`${source.pipe.name} has ${formatAmount(available)} available. This allocation exceeds it by ${formatAmount(amountCents - available)}.`);
   }
@@ -93,10 +141,12 @@ export function previewAllocation(tree: AllocationTree, from: string | null, to:
     const detail = redistributionDetail(destination, amountCents, outcome.to, outcome.unchanged);
     warnings.push(`Automatic funding will redistribute ${formatAmount(outcome.redistributed)}. ${detail}`);
   }
-  return {
-    command,
+  const details = {
     from: funding(source, outcome.from),
     to: funding(destination, outcome.to),
     warnings,
   };
+  if (outcome.unchanged) return details;
+  const review = { ...details, command: { ...command, expectedCapacityMovedCents: capacityMovedCents } };
+  return { ...review, confirmationKey: JSON.stringify(review) };
 }

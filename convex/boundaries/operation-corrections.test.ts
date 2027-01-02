@@ -64,7 +64,7 @@ it.each([0, -1, 0.5, 101])("rejects an invalid correction page size %s", async n
   await expect(auth.query(listCorrections, { operationId, paginationOpts: { numItems, cursor: null } })).rejects.toThrow("INVALID_CORRECTION_LIMIT");
 });
 
-it("bounds rows read even when reactive pagination supplies a wider end-cursor window", async () => {
+it("splits oversized reactive windows without dropping or duplicating corrections", async () => {
   const { t, auth, operationId } = await setup();
   await t.run(async ctx => {
     const example = (await ctx.db.query("transactionCorrections").first())!;
@@ -77,10 +77,22 @@ it("bounds rows read even when reactive pagination supplies a wider end-cursor w
     });
   });
   const first = await auth.query(listCorrections, { operationId, paginationOpts: { numItems: 100, cursor: null } });
+  expect(first.page).toHaveLength(100);
   const second = await auth.query(listCorrections, { operationId, paginationOpts: { numItems: 10, cursor: first.continueCursor } });
   const window = await auth.query(listCorrections, { operationId, paginationOpts: { numItems: 1, cursor: null, endCursor: second.continueCursor } });
   expect(window.page.length).toBeLessThanOrEqual(100);
   expect(window.isDone).toBe(false);
+  expect(window.pageStatus).toBe("SplitRequired");
+  expect(window.splitCursor).toEqual(expect.any(String));
+  const left = await auth.query(listCorrections, {
+    operationId,
+    paginationOpts: { numItems: 1, cursor: null, endCursor: window.splitCursor },
+  });
+  const right = await auth.query(listCorrections, {
+    operationId,
+    paginationOpts: { numItems: 1, cursor: window.splitCursor, endCursor: window.continueCursor },
+  });
+  expect([...left.page, ...right.page]).toEqual([...first.page, ...second.page]);
 });
 
 it("rejects lifecycle operations and treats a deleted canonical event as unavailable", async () => {

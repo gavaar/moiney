@@ -78,6 +78,11 @@ read-only modal. The modal shows payer additions, replacements, and removals fro
 the recorded structure, using live pipe names or retained deletion names when
 available. Corrections are not ordinary transaction rows and do not affect grouping.
 
+Correction history returns at most 100 corrections per page. Convex reads the
+entire interval for a reactive page with an end cursor, even when a row limit
+is set. Oversized intervals require a page split so the client can retrieve
+both halves without skipping edits.
+
 New corrections record only the exact canonical `operationId` atomically with
 the edited snapshot. Correction history, `Edited` metadata, and bounded cleanup
 use operation-owned corrections without resolving a legacy transaction.

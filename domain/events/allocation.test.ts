@@ -3,13 +3,30 @@ import { MAX_AMOUNT } from "../money";
 import { eventFinancialContribution, eventFundingCents, historyOperationFromEvents, type AllocationEvent } from "./index";
 
 const source: AllocationEvent = {
-  id: "move", operationId: "move", type: "allocation", userId: "owner", occurredAt: 1,
-  pipeId: "home", name: "Home", icon: "house", targetPipeId: "trip", targetName: "Trip", targetIcon: "plane",
-  description: "Summer", amountCents: -100,
+  id: "move",
+  operationId: "move",
+  type: "allocation",
+  userId: "owner",
+  occurredAt: 1,
+  pipeId: "home",
+  name: "Home",
+  icon: "house",
+  targetPipeId: "trip",
+  targetName: "Trip",
+  targetIcon: "plane",
+  description: "Summer",
+  amountCents: -100,
 };
 const destination: AllocationEvent = {
-  ...source, id: "mirror", pipeId: "trip", name: "Trip", icon: "plane",
-  targetPipeId: "home", targetName: "Home", targetIcon: "house", amountCents: 100,
+  ...source,
+  id: "mirror",
+  pipeId: "trip",
+  name: "Trip",
+  icon: "plane",
+  targetPipeId: "home",
+  targetName: "Home",
+  targetIcon: "house",
+  amountCents: 100,
 };
 
 it("counts manual funding and an automatic reversal separately at each endpoint", () => {
@@ -39,19 +56,28 @@ it("requires a complete reciprocal allocation with matching snapshots and descri
   expect(() => historyOperationFromEvents([source])).toThrow();
   expect(() => historyOperationFromEvents([destination])).toThrow();
   for (const change of [
-    { amountCents: 99 }, { pipeId: "other" }, { targetPipeId: "other" }, { name: "Other" },
-    { targetIcon: "other" }, { description: undefined }, { userId: "other" }, { occurredAt: 2 },
+    { capacityMovedCents: 1 },
+    { amountCents: 99 },
+    { pipeId: "other" },
+    { targetPipeId: "other" },
+    { name: "Other" },
+    { targetIcon: "other" },
+    { description: undefined },
+    { userId: "other" },
+    { occurredAt: 2 },
   ]) {
     expect(() => historyOperationFromEvents([source, { ...destination, ...change }])).toThrow();
   }
   expect(() => historyOperationFromEvents([
-    { ...source, targetPipeId: "home" }, { ...destination, pipeId: "home" },
+    { ...source, targetPipeId: "home" },
+    { ...destination, pipeId: "home" },
   ])).toThrow();
 });
 
 it.each([0, 100, -0.5, -MAX_AMOUNT - 1])("rejects a canonical allocation of %s cents even when mirrored", amountCents => {
   expect(() => historyOperationFromEvents([
-    { ...source, amountCents }, { ...destination, amountCents: -amountCents },
+    { ...source, amountCents },
+    { ...destination, amountCents: -amountCents },
   ])).toThrow();
 });
 
@@ -73,4 +99,8 @@ it("validates ordered automatic movement pairs independently of the manual amoun
     { ...outgoing, amountCents: -Number.MAX_SAFE_INTEGER - 1 },
     { ...incoming, amountCents: Number.MAX_SAFE_INTEGER + 1 },
   ])).toThrow();
+});
+
+it.each([-1, 0.5, 101])("rejects invalid moved capacity of %s cents on an isolated perspective", capacityMovedCents => {
+  expect(() => eventFundingCents({ ...source, type: "allocation", capacityMovedCents })).toThrow();
 });

@@ -13,7 +13,7 @@ export function isFinancialEvent<T extends { type: HistoryEvent["type"] }>(
 }
 
 type AllocationPerspective = Pick<AllocationEvent, "id" | "operationId" | "pipeId" | "targetPipeId" | "amountCents"> & (
-  | { type: "allocation" }
+  | { type: "allocation"; capacityMovedCents?: number }
   | { type: "automatic_allocation"; sequence: number; reconciliationId?: string }
 );
 
@@ -21,7 +21,11 @@ export function isValidAllocationPerspective(event: AllocationPerspective) {
   const { id, operationId, pipeId, targetPipeId, amountCents } = event;
   if (pipeId === targetPipeId || !targetPipeId || !Number.isSafeInteger(amountCents) ||
       (id === operationId ? amountCents >= 0 : amountCents <= 0)) return false;
-  if (event.type === "allocation") return Math.abs(amountCents) <= MAX_AMOUNT;
+  if (event.type === "allocation") {
+    const { capacityMovedCents = 0 } = event;
+    return Math.abs(amountCents) <= MAX_AMOUNT && Number.isSafeInteger(capacityMovedCents) &&
+      capacityMovedCents >= 0 && capacityMovedCents <= Math.abs(amountCents);
+  }
 
   // An automatic movement can aggregate more than a single user-entered amount.
   if (event.sequence === 0) return event.reconciliationId === undefined;
@@ -30,7 +34,10 @@ export function isValidAllocationPerspective(event: AllocationPerspective) {
 }
 
 function sameAllocation(a: AllocationEvent, b: AllocationEvent) {
-  if (a.type === "allocation") return b.type === "allocation" && a.description === b.description;
+  if (a.type === "allocation") {
+    return b.type === "allocation" && a.description === b.description &&
+      (a.capacityMovedCents ?? 0) === (b.capacityMovedCents ?? 0);
+  }
   return b.type === "automatic_allocation" && a.sequence === b.sequence && a.reconciliationId === b.reconciliationId;
 }
 
