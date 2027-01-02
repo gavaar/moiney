@@ -101,7 +101,13 @@ export const distributeFunding = mutation({
 });
 
 export const allocateFunding = mutation({
-  args: { from: v.id("pipes"), to: v.id("pipes"), amountCents: v.number(), description: v.optional(v.string()) },
+  args: {
+    from: v.id("pipes"),
+    to: v.id("pipes"),
+    amountCents: v.number(),
+    expectedCapacityMovedCents: v.optional(v.number()),
+    description: v.optional(v.string()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     const userId = await requireAuth(ctx);

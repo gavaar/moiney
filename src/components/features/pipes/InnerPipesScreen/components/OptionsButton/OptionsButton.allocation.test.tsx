@@ -38,6 +38,7 @@ vi.mock("react-native", async importOriginal => {
 
 function button(name: string) { return screen.getByRole("button", { name }); }
 function click(name: string) { fireEvent.click(button(name)); }
+function acknowledge() { fireEvent.click(screen.getByRole("checkbox", { name: "I understand" })); }
 function fill(name: string, value: string) { fireEvent.change(screen.getByLabelText(name), { target: { value } }); }
 function menu(pipe: PipeModel) { return <ConfirmModalProvider><OptionsButton pipeId={pipe.id} hasChildren={allPipes.some(child => child.parentId === pipe.id)} /></ConfirmModalProvider>; }
 function open(pipe: PipeModel) {
@@ -67,11 +68,12 @@ it("opens from an inner pipe with its owner selected, previews own and total fun
   fill("Amount", "12,34");
   expect(screen.getByText(/70.00 → 57.66.*150.00/)).toBeTruthy();
   expect(screen.getByText(/80.00 → 92.34/)).toBeTruthy();
-  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByText(/funding only/i)).toBeTruthy();
+  acknowledge();
   fill("Description", "  Summer  ");
   click("Allocate");
   await waitFor(() => expect(screen.queryByLabelText("Amount")).toBeNull());
-  expect(allocate).toHaveBeenCalledWith({ from: root.id, to: trip.id, amountCents: 1234, description: "Summer" });
+  expect(allocate).toHaveBeenCalledWith({ from: root.id, to: trip.id, amountCents: 1234, expectedCapacityMovedCents: 0, description: "Summer" });
   expect(invalidateHistory).toHaveBeenCalledOnce();
 });
 
@@ -88,13 +90,52 @@ it("lets roots choose either endpoint in their own tree and reverse direction", 
   expect(button("From").textContent).toContain("Flights");
   expect(button("To").textContent).toContain("Trip");
   fill("Amount", "1");
+  acknowledge();
   click("Allocate");
-  await waitFor(() => expect(allocate).toHaveBeenCalledWith({ from: leaf.id, to: trip.id, amountCents: 100 }));
+  await waitFor(() => expect(allocate).toHaveBeenCalledWith({ from: leaf.id, to: trip.id, amountCents: 100, expectedCapacityMovedCents: 0 }));
+});
+
+it("starts automatic pipes without a source, swaps the empty side and confirms the capacity preview", async () => {
+  const full = { ...trip, fundingMode: "automatic" as const, fed: 10000 };
+  const sibling = { ...trip, fundingMode: "automatic" as const, id: id("food"), name: "Food" };
+  allPipes = [{ ...root, fed: 18000, capacity: 20000 }, full, sibling];
+  open(full);
+  expect(button("From").textContent).toContain("Choose a source");
+  expect(button("To").textContent).toContain("Trip");
+  click("Swap pipes");
+  expect(button("From").textContent).toContain("Trip");
+  expect(button("To").textContent).toContain("Choose a destination");
+  click("To");
+  click("Food");
+  fill("Amount", "50");
+  expect(screen.getByText(/Target 100.00 → 70.00/)).toBeTruthy();
+  expect(screen.getByText(/Target 100.00 → 130.00/)).toBeTruthy();
+  expect(screen.getByText(/move 30.00 of capacity/)).toBeTruthy();
+  expect(button("Allocate").getAttribute("aria-disabled")).toBe("true");
+  acknowledge();
+  click("Allocate");
+  await waitFor(() => expect(allocate).toHaveBeenCalledWith({
+    from: full.id, to: sibling.id, amountCents: 5000, expectedCapacityMovedCents: 3000,
+  }));
+});
+
+it("explains fully reversed funding without offering confirmation", () => {
+  allPipes = [root, { ...trip, fundingMode: "automatic", fed: 10000 }];
+  open(root);
+  click("To");
+  click("Trip");
+  fill("Amount", "10");
+  expect(screen.getByText(/All balances will stay the same/)).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(button("Allocate").getAttribute("aria-disabled")).toBe("true");
+  expect(allocate).not.toHaveBeenCalled();
 });
 
 it("requires a single acknowledgement for all current warnings and resets it when the live outcome changes", async () => {
   allPipes = [{ ...root, fed: 9000 }, { ...trip, fundingMode: "automatic" }];
   const view = open(trip);
+  click("From");
+  click("Main");
   const check = () => screen.getByRole("checkbox", { name: "I understand" });
   fill("Amount", "40");
   expect(screen.getByText(/10.00 available/)).toBeTruthy();
@@ -114,6 +155,18 @@ it("requires a single acknowledgement for all current warnings and resets it whe
   click("Allocate");
   await waitFor(() => expect(invalidateHistory).toHaveBeenCalledOnce());
   expect(allocate).toHaveBeenCalledOnce();
+});
+
+it("requires a fresh acknowledgement when switching between destinations with identical balances", () => {
+  const twin = { ...trip, id: id("food"), name: "Food" };
+  allPipes = [{ ...root, fed: 20000, capacity: 20000 }, trip, twin];
+  open(trip);
+  fill("Amount", "10");
+  acknowledge();
+  click("To");
+  click("Food");
+  expect(screen.getByRole("checkbox", { name: "I understand" }).getAttribute("aria-checked")).toBe("false");
+  expect(button("Allocate").getAttribute("aria-disabled")).toBe("true");
 });
 
 it("blocks a newly frozen tree and protects the draft on dismissal", async () => {
@@ -138,12 +191,13 @@ it("keeps failed drafts editable and prevents dismissal or resubmission while sa
   allocate.mockReturnValueOnce(pending.promise);
   open(trip);
   fill("Amount", "10");
+  acknowledge();
   click("Allocate");
   expect(button("Allocate").getAttribute("aria-busy")).toBe("true");
   fireEvent.click(screen.getByTestId("modal-backdrop"));
   expect(screen.getByLabelText("Amount")).toBeTruthy();
   await act(async () => pending.reject(new Error("offline")));
-  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(screen.getByText(/Couldn’t allocate/)).toBeTruthy();
   expect(invalidateHistory).not.toHaveBeenCalled();
   expect(screen.getByDisplayValue("10")).toBeTruthy();
   click("Allocate");
@@ -224,7 +278,7 @@ it("shows the source limit while borrowing and allows an acknowledged over-limit
   expect(screen.getByText(/Borrowing limit 1,000.00/)).toBeTruthy();
   fill("Amount", "100");
   expect(screen.getByText(/-900.00 → -1,000.00.*Borrowing limit 1,000.00/)).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toMatch(/0.00 available/);
+  expect(screen.getByText(/0.00 available/)).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: "I understand" }));
   expect(button("Allocate").getAttribute("aria-disabled")).not.toBe("true");
 
@@ -234,5 +288,5 @@ it("shows the source limit while borrowing and allows an acknowledged over-limit
   fireEvent.click(screen.getByRole("checkbox", { name: "I understand" }));
   click("Allocate");
   await waitFor(() => expect(invalidateHistory).toHaveBeenCalledOnce());
-  expect(allocate).toHaveBeenCalledWith({ from: card.id, to: root.id, amountCents: 10001 });
+  expect(allocate).toHaveBeenCalledWith({ from: card.id, to: root.id, amountCents: 10001, expectedCapacityMovedCents: 0 });
 });

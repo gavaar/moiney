@@ -66,11 +66,15 @@ describe("loaded event History interaction", () => {
     props.loadMore.mockReset(); props.refresh.mockReset();
   });
 
-  it("shows a read-only allocation in the requested direction from just the destination snapshot", () => {
+  it.each([
+    { capacityMovedCents: 1500, detail: "Capacity moved 15.00" },
+    { capacityMovedCents: undefined, detail: "Funding only" },
+  ])("shows a read-only allocation from the destination snapshot with $detail", ({ capacityMovedCents, detail }) => {
     const incoming: HistoryEntry = {
       id: id("incoming"),
       operationId: id("outgoing"),
       type: "allocation",
+      capacityMovedCents,
       occurredAt: june,
       createdAt: june,
       pipeId: trip.pipeId,
@@ -84,7 +88,8 @@ describe("loaded event History interaction", () => {
     };
     render(<HistoryList {...props} entries={[incoming]} filters={{ pipeIds: [trip.pipeId] }} />);
     expect(screen.getByRole("button", { name: "Event type: Manual allocation" })).toBeTruthy();
-    expect(screen.getByLabelText("Allocated 25.00 from Main to Madrid, Jun 15, 2026, Summer")).toBeTruthy();
+    expect(screen.getByLabelText(`Allocated 25.00 from Main to Madrid, ${detail}, Jun 15, 2026, Summer`)).toBeTruthy();
+    expect(screen.getByText(detail)).toBeTruthy();
     expect(screen.getByText("Summer")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Repeat|Edit|Delete/i })).toBeNull();
     expect(mocks.query).not.toHaveBeenCalled();

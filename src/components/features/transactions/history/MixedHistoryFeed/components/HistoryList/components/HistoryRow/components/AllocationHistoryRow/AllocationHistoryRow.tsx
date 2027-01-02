@@ -54,7 +54,10 @@ export function AllocationHistoryRow(props: ReconciliationProps | { event: Alloc
   const amount = formatAmount(Math.abs(event.amountCents));
   const date = dateFormatter.format(event.occurredAt);
   const description = event.type === "allocation" ? event.description : undefined;
-  const label = [`Allocated ${amount} from ${from.name} to ${to.name}`, date, description].filter(Boolean).join(", ");
+  const detail = event.type === "allocation"
+    ? event.capacityMovedCents ? `Capacity moved ${formatAmount(event.capacityMovedCents)}` : "Funding only"
+    : undefined;
+  const label = [`Allocated ${amount} from ${from.name} to ${to.name}`, detail, date, description].filter(Boolean).join(", ");
 
   return <View className="flex-row gap-1">
     {event.type === "allocation" && <HistoryEventMarker eventType={event.type} color={colors.secondary} />}
@@ -68,6 +71,7 @@ export function AllocationHistoryRow(props: ReconciliationProps | { event: Alloc
         <View className="flex-1" />
         <Text className="text-text text-sm shrink-0">{amount}</Text>
       </View>
+      {detail && <Text className="text-muted text-xs">{detail}</Text>}
       <View className="flex-row items-center justify-between gap-1">
         <Text className="flex-1 text-muted text-xs">{description}</Text>
         <Text className="text-muted text-xs shrink-0">{date}</Text>

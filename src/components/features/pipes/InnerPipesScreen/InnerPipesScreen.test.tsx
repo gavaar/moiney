@@ -51,6 +51,7 @@ afterEach(() => {
 });
 
 const mockAddPipe = vi.fn();
+const mockAllocateFunding = vi.fn();
 const mockConvexQuery = vi.fn();
 let mockMonthlySpending: { pipeId: string; netSpendingCents: number }[] = [];
 let mockMonthlyFunding: FundingEntry[] = [];
@@ -67,7 +68,7 @@ vi.mock("@features/statistics/CurrentMonthReportContext", () => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useMutation: () => mockAddPipe,
+  useMutation: (mutation: unknown) => mutation === "allocateFunding" ? mockAllocateFunding : mockAddPipe,
   useQuery: (query: unknown) => query === "deletedPipes" ? { events: [], cursor: null, isDone: true } : undefined,
   useConvex: () => ({ query: mockConvexQuery }),
 }));
@@ -77,6 +78,7 @@ vi.mock("@convex/_generated/api", () => ({
     events: { deletedPipes: "deletedPipes" },
     pipes: {
       addPipe: {},
+      allocateFunding: "allocateFunding",
     },
   },
 }));
@@ -119,6 +121,11 @@ vi.mock("@features/components/AmountForm", () => ({
       </button>
     </div>
   ),
+}));
+
+vi.mock("@features/transactions/cache/EventHistoryCacheContext", () => ({
+  useEventHistoryCache: () => ({ invalidateHistory: async () => {} }),
+  useOptionalEventHistoryCache: () => null,
 }));
 
 vi.mock("@features/transactions/history/MixedHistoryFeed/MixedHistoryFeed", () => ({
@@ -244,6 +251,48 @@ describe("InnerPipesScreen", () => {
     await user.click(screen.getByRole("button", { name: "Collapse Pipe details" }));
     rerender(<InnerPipesScreen />);
     expect(screen.queryByRole("tabpanel")).toBeNull();
+  });
+
+  it.each(["same pipe", "another pipe"])("opens Latest only after an allocation saves on the same pipe (viewing %s)", async viewing => {
+    const user = userEvent.setup();
+    const parent = { ...childPipe1, id: "parent", name: "Household", priority: 1 };
+    const child = { ...childPipe2, parentId: parent.id, fundingMode: "manual", priority: 1 };
+    const catalog = {
+      ...baseMock,
+      allPipes: [parent, child],
+      childrenByParent: new Map([[parent.id, [child]]]),
+    };
+    mockUsePipeSelection.mockReturnValue({
+      ...catalog, selectedPipePath: [parent.id, child.id], selectedPipe: child,
+    });
+    const save = Promise.withResolvers<null>();
+    mockAllocateFunding.mockRejectedValueOnce(new Error("offline")).mockReturnValueOnce(save.promise);
+    const { rerender } = render(<InnerPipesScreen />);
+    await user.click(screen.getByRole("button", { name: "Collapse Pipe details" }));
+    await user.click(screen.getByRole("button", { name: "Pipe options" }));
+    await user.click(screen.getByRole("button", { name: "Allocate funding" }));
+    await user.type(screen.getByLabelText("Amount"), "10");
+    await user.click(screen.getByRole("checkbox", { name: "I understand" }));
+    await user.click(screen.getByRole("button", { name: "Allocate" }));
+    expect(await screen.findByText(/Couldn’t allocate funding/)).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Stats", selected: true, hidden: true })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Allocate" }));
+    if (viewing === "another pipe") {
+      mockUsePipeSelection.mockReturnValue({
+        ...catalog,
+        selectedPipePath: [parent.id],
+        selectedPipe: parent,
+      });
+      rerender(<InnerPipesScreen />);
+    }
+    await act(async () => save.resolve(null));
+    if (viewing === "another pipe") {
+      expect(screen.getByRole("tab", { name: "Stats", selected: true })).toBeTruthy();
+      expect(screen.queryByRole("tabpanel")).toBeNull();
+      return;
+    }
+    expect(screen.getByRole("tabpanel", { name: "Latest" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Recent history for child-2" }).hasAttribute("disabled")).toBe(false);
   });
 
   it("selects and expands Latest when the inline transaction saves", async () => {

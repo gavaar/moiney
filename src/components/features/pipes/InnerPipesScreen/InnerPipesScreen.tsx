@@ -20,6 +20,7 @@ import { useMonthlyPipeActivity } from "@features/statistics/useMonthlyPipeActiv
 
 type DetailsTab = "stats" | "latest";
 const initialDetails: { value: DetailsTab; expanded: boolean } = { value: "stats", expanded: true };
+const latestDetails = { value: "latest", expanded: true } as const;
 
 export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
   const [details, setDetails] = useState(initialDetails);
@@ -47,11 +48,11 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
   const expensePipe = !isDeleting && children.length === 0 ? selectedPipe : null;
   const focused = useIsFocused();
   const expensePipeId = expensePipe?.id ?? null;
-  const activeExpensePipeId = useRef<PipeModel["id"] | null>(null);
+  const active = useRef<{ selectedId: PipeModel["id"]; expensePipeId: PipeModel["id"] | null } | null>(null);
   useLayoutEffect(() => {
-    activeExpensePipeId.current = focused ? expensePipeId : null;
-    return () => { activeExpensePipeId.current = null; };
-  }, [expensePipeId, focused]);
+    active.current = focused && !isDeleting ? { selectedId, expensePipeId } : null;
+    return () => { active.current = null; };
+  }, [selectedId, expensePipeId, focused, isDeleting]);
   const ruleNow = useRuleClock(Boolean(selectedPipe));
   const monthlyActivity = useMonthlyPipeActivity(selectedId ?? null, ruleNow);
 
@@ -66,7 +67,14 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
           <Breadcrumb />
         </ScrollView>
-        <OptionsButton pipeId={selectedId} hasChildren={children.length > 0} disabled={isDeleting} />
+        <OptionsButton
+          pipeId={selectedId}
+          hasChildren={children.length > 0}
+          disabled={isDeleting}
+          onAllocated={pipeId => {
+            if (active.current?.selectedId === pipeId) setDetails(latestDetails);
+          }}
+        />
       </View>
 
       <View style={{ flex: 3, minHeight: 0 }}>
@@ -82,9 +90,7 @@ export function InnerPipesScreen({ openPipeId }: { openPipeId?: string }) {
               pipeId={expensePipe.id}
               variant="spend"
               onSuccess={() => {
-                if (activeExpensePipeId.current === expensePipe.id) {
-                  setDetails({ value: "latest", expanded: true });
-                }
+                if (active.current?.expensePipeId === expensePipe.id) setDetails(latestDetails);
               }}
             />
           </View>

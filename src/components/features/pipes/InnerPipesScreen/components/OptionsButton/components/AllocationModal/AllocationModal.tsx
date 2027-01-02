@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { useMutation } from "convex/react";
+import { pipeFundingMode } from "@domain/pipes";
 import { api } from "@convex/_generated/api";
 import { usePipeCatalog } from "@features/pipes/context/PipeCatalogContext";
 import type { PipeModel } from "@features/pipes/data/pipes";
@@ -22,13 +23,22 @@ function pipeOption(pipe: PipeModel, state?: TreeItemState) {
   return <PipeTreeItem pipe={pipe} state={state} />;
 }
 
-export function AllocationModal({ pipeId, onClose }: { pipeId: PipeModel["id"]; onClose: () => void }) {
+type AllocationModalProps = {
+  pipeId: PipeModel["id"];
+  onClose: () => void;
+  onAllocated?: (pipeId: PipeModel["id"]) => void;
+};
+
+export function AllocationModal({ pipeId, onClose, onAllocated }: AllocationModalProps) {
   const { allPipes } = usePipeCatalog();
   const tree = allocationTree(allPipes ?? [], pipeId);
   const pipes = tree.map(node => node.pipe);
   const [initial] = useState<Draft>(() => {
-    const owner = pipes.find(pipe => pipe.id === pipeId)?.parentId;
-    return { from: owner ?? pipeId, to: owner ? pipeId : null, amount: "", description: "" };
+    const selected = pipes.find(pipe => pipe.id === pipeId);
+    const empty = { amount: "", description: "" };
+    if (!selected?.parentId) return { ...empty, from: pipeId, to: null };
+    const from = pipeFundingMode(selected) === "manual" ? selected.parentId : null;
+    return { ...empty, from, to: pipeId };
   });
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -40,21 +50,20 @@ export function AllocationModal({ pipeId, onClose }: { pipeId: PipeModel["id"]; 
   useLayoutEffect(() => onDismissStateChange(dirty, busy), [dirty, busy, onDismissStateChange]);
 
   const preview = previewAllocation(tree, draft.from, draft.to, draft.amount);
-  const warningKey = JSON.stringify([preview.command, preview.from, preview.to, preview.warnings]);
+  const { confirmationKey } = preview;
   const [accepted, setAccepted] = useState<string>();
-  if (accepted && accepted !== warningKey) setAccepted(undefined);
-  const acknowledged = accepted === warningKey;
-  const needsConfirmation = preview.warnings.length > 0 && !acknowledged;
+  if (accepted && accepted !== confirmationKey) setAccepted(undefined);
+  const acknowledged = confirmationKey !== undefined && accepted === confirmationKey;
 
   function change({ acknowledged: checked, ...next }: Fields) {
     if (busy) return;
     setSubmitError(undefined);
     setDraft(next);
-    setAccepted(checked ? warningKey : undefined);
+    setAccepted(checked ? confirmationKey : undefined);
   }
 
   async function submit() {
-    if (busy || needsConfirmation || !preview.command) return;
+    if (busy || !acknowledged || !preview.command) return;
     setBusy(true);
     setSubmitError(undefined);
     const description = draft.description.trim();
@@ -62,6 +71,7 @@ export function AllocationModal({ pipeId, onClose }: { pipeId: PipeModel["id"]; 
       await allocate({ ...preview.command, ...(description ? { description } : {}) });
       void invalidateHistory().catch(() => undefined);
       onClose();
+      onAllocated?.(pipeId);
     } catch {
       setSubmitError("Couldn’t allocate funding. Check the current balances and try again.");
       setBusy(false);
@@ -76,12 +86,13 @@ export function AllocationModal({ pipeId, onClose }: { pipeId: PipeModel["id"]; 
     row(input("from", {
       type: "select",
       label: "From",
+      placeholder: "Choose a source",
       ...picker(draft.to),
       renderItem: pipeOption,
       suffix: {
         accessibilityLabel: "Swap pipes",
         content: <Icon name="swap-horizontal-outline" size={18} color={colors.secondary} />,
-        disabled: busy || !draft.from || !draft.to,
+        disabled: busy || (!draft.from && !draft.to),
         onPress: () => change({ ...draft, from: draft.to, to: draft.from, acknowledged: false }),
       },
     }, { description: preview.from })),
@@ -103,7 +114,7 @@ export function AllocationModal({ pipeId, onClose }: { pipeId: PipeModel["id"]; 
           {preview.warnings.map(message => <Text key={message} accessibilityRole="alert" className="text-sm text-warning">{message}</Text>)}
         </View>,
     })),
-    preview.warnings.length > 0 && row(input("acknowledged", { type: "checkbox", checkboxLabel: "I understand" })),
+    !!confirmationKey && row(input("acknowledged", { type: "checkbox", checkboxLabel: "I understand" })),
     row(input("description", { label: "Description", placeholder: "Optional" })),
   ));
 
@@ -116,7 +127,7 @@ export function AllocationModal({ pipeId, onClose }: { pipeId: PipeModel["id"]; 
       actions={<View className="gap-1">
         {submitError ? <Text accessibilityRole="alert" className="text-sm text-error">{submitError}</Text> : null}
         <FormActionRow clearDisabled={busy} onClear={() => change({ ...initial, acknowledged: false })}>
-          <Button title="Allocate" variant="outline" loading={busy} disabled={!preview.command || needsConfirmation}
+          <Button title="Allocate" variant="outline" loading={busy} disabled={!acknowledged}
             onPress={() => void submit()} />
         </FormActionRow>
       </View>}

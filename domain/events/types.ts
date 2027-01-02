@@ -55,7 +55,7 @@ export type AllocationEvent<PipeId extends string = string, EventId extends stri
     title?: never;
     value?: never;
   } & (
-    | { type: "allocation"; description?: string }
+    | { type: "allocation"; capacityMovedCents?: number; description?: string }
     | {
       type: "automatic_allocation";
       sequence: number;

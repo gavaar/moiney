@@ -15,9 +15,10 @@ type OptionsButtonProps = {
   pipeId: Id<"pipes">;
   hasChildren?: boolean;
   disabled?: boolean;
+  onAllocated?: (pipeId: Id<"pipes">) => void;
 };
 
-export function OptionsButton({ pipeId, hasChildren, disabled = false }: OptionsButtonProps) {
+export function OptionsButton({ pipeId, hasChildren, disabled = false, onAllocated }: OptionsButtonProps) {
   const { selectedPipePath, selectPipe } = usePipeSelection();
   const [showOptions, setShowOptions] = useState(false);
   const [funding, setFunding] = useState<{ action: "allocate" | "distribute"; pipeId: Id<"pipes"> } | null>(null);
@@ -117,7 +118,9 @@ export function OptionsButton({ pipeId, hasChildren, disabled = false }: Options
         </Pressable>
       </Popover>
 
-      {funding?.action === "allocate" && <AllocationModal pipeId={funding.pipeId} onClose={() => setFunding(null)} />}
+      {funding?.action === "allocate" && (
+        <AllocationModal pipeId={funding.pipeId} onClose={() => setFunding(null)} onAllocated={onAllocated} />
+      )}
       {funding?.action === "distribute" && <DistributionModal pipeId={funding.pipeId} onClose={() => setFunding(null)} />}
 
       <AddPipeModal

@@ -4,7 +4,7 @@ import type { FundingMovement } from "../../../domain/pipes";
 import { insertHistoryOperation } from "./persistence";
 
 type AllocationDetails =
-  | { type: "allocation"; description?: string }
+  | { type: "allocation"; capacityMovedCents?: number; description?: string }
   | { type: "automatic_allocation"; sequence: number; reconciliationId?: Id<"events"> };
 
 /** Either entry may appear alone on a page, including after an endpoint is deleted. */
@@ -42,12 +42,13 @@ export async function recordAllocationHistory(
   source: Doc<"pipes">,
   destination: Doc<"pipes">,
   amountCents: number,
+  capacityMovedCents: number,
   occurredAt: number,
   description?: string,
 ) {
   const note = description?.trim();
   await recordMovement(ctx, source, destination, amountCents, occurredAt, {
-    type: "allocation", ...(note ? { description: note } : {}),
+    type: "allocation", capacityMovedCents, ...(note ? { description: note } : {}),
   });
 }
 

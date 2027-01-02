@@ -88,7 +88,10 @@ back. The source owns the canonical entry with negative `amountCents`. The
 destination records the opposite amount. Each entry snapshots both endpoints'
 names and icons so either perspective can show the original direction after
 renaming or deletion. Both carry the same optional description, trimmed with
-case preserved and omitted when blank.
+case preserved and omitted when blank. Both also record the same nonnegative
+`capacityMovedCents`, at most the absolute funding amount. Missing means zero
+for older entries. Capacity follows the funding direction and is displayed
+separately. It never counts toward funding statistics.
 
 Allocations are read-only. Correct them by allocating again. They have no
 transaction title, edit history, repeat action or usage weight. History shows
