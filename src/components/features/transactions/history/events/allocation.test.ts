@@ -94,6 +94,33 @@ describe("automatic allocation history", () => {
     targetName: "Flights",
   };
 
+  it("counts funding once when a parent forwards the entire amount to two children", () => {
+    const lastId = "last" as Id<"events">;
+    const last = {
+      ...next,
+      id: lastId,
+      operationId: lastId,
+      sequence: 2,
+      targetPipeId: "hotel" as Id<"pipes">,
+      targetName: "Hotel",
+      amountCents: -10000,
+    };
+    const entries = [
+      { ...first, amountCents: -20000 },
+      { ...mirror, amountCents: 20000 },
+      { ...next, amountCents: -10000 },
+      last,
+    ];
+    expect(groupHistoryEvents(entries)).toMatchObject([{ kind: "reconciliation", redistributedCents: 20000n }]);
+    expect(groupHistoryEvents(entries, [last.targetPipeId])).toMatchObject([{ redistributedCents: 10000n }]);
+  });
+
+  it("nets a sibling's return against the parent's onward transfer, even with only the receiving perspective", () => {
+    expect(groupHistoryEvents([mirror, next])).toMatchObject([{ redistributedCents: 1500n }]);
+    const returned = { ...next, targetPipeId: source, targetName: "Home" };
+    expect(groupHistoryEvents([mirror, returned])).toMatchObject([{ redistributedCents: 0n }]);
+  });
+
   it("orders unique movements by sequence, separating runs at the same time and keeping the group ID on partial pages", () => {
     const otherId = "separate" as Id<"events">;
     const other = { ...first, id: otherId, operationId: otherId, createdAt: 11 };

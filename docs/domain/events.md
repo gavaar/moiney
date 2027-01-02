@@ -116,12 +116,20 @@ order. The first movement's `operationId` identifies the group. Later movements
 store it as `reconciliationId`. Group by `reconciliationId ?? operationId`
 without fetching the first pair, which can be outside the page or deleted.
 
-History and Latest show each run collapsed by default, including runs with
-only one visible movement. The preview shows the first loaded movement and
-the count of distinct movements in scope. Adding amounts across hops would
-count the same funding multiple times. Expansion shows each source, destination
-and amount in sequence and stays open as earlier movements load. Timestamps
-alone cannot identify the triggering operation.
+History and Latest show each run collapsed by default. The preview shows the
+count of distinct loaded movements in scope and the net funding redistributed.
+Apply each movement to both endpoints with opposite signs. Pipes with a net
+outflow are sources. Sum positive net changes so funding passed through an
+intermediate pipe counts once. A single movement names both endpoints. Larger
+runs name the sole source or show the number of sources. A fully reversed run
+has no net source. The preview can change as more movements load.
+
+One expansion reveals the funding flow and stays open as earlier movements
+load. Each branch shows the amount received on that movement. Nest onward
+movements under a unique earlier receipt only when the sender contributes no
+net funding of its own. Show explicit routes when the source would otherwise
+be ambiguous. Keep siblings in execution order. Timestamps alone cannot
+identify the triggering operation.
 
 ### Settlement Outcomes
 
