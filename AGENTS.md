@@ -47,6 +47,22 @@ performance work. Skills live under `.agents/skills/`.
 - Add compatibility paths only for persisted data, shipped behavior, or external consumers, not hypothetical needs.
 - Pending and in-progress decisions are not shipped guarantees; check the relevant guide's status.
 
+## Pull Requests
+
+When creating a PR, append a short, copy-pastable Markdown block to the end of
+the PR body. Keep the code fence, replace the placeholders with actual changes,
+and use `- None` for an empty section.
+
+```markdown
+<Summarize the PR in one sentence.>
+
+## Changes
+- <Describe each user-facing change, such as a visual update, feature, or fix.>
+
+## Tech changes
+- <Describe each technical change, such as a dependency update or refactor.>
+```
+
 ## Architecture
 
 - `src/app/` contains thin routes: composition, parameters, navigation only. Keep tests, helpers, types, and feature components outside it; Router bundles matching source files as routes.
